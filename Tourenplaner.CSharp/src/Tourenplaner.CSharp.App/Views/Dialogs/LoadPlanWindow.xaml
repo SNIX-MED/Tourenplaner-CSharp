@@ -136,6 +136,9 @@
                                                                         <DataTrigger Binding="{Binding IsInPackage}" Value="True">
                                                                             <Setter Property="Visibility" Value="Collapsed" />
                                                                         </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding RequiresNoVehicleSpace}" Value="True">
+                                                                            <Setter Property="Opacity" Value="0.6" />
+                                                                        </DataTrigger>
                                                                         <DataTrigger Binding="{Binding IsPlaced}" Value="True">
                                                                             <Setter Property="Background" Value="#DCFCE7" />
                                                                             <Setter Property="BorderBrush" Value="#22C55E" />
@@ -171,16 +174,27 @@
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
                                                         <StackPanel>
-                                                            <Border Margin="0,2" Padding="4" CornerRadius="6" Background="#ECFDF5"
-                                                                    BorderBrush="#16A34A" BorderThickness="1"
+                                                            <Border Margin="0,2" Padding="4" CornerRadius="6" BorderThickness="1"
                                                                     PreviewMouseLeftButtonDown="OnProductPreviewMouseLeftButtonDown" MouseMove="OnProductMouseMove">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border">
+                                                                        <Setter Property="Background" Value="Transparent" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSoft}" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding PlacementItem.IsPlaced}" Value="True">
+                                                                                <Setter Property="Background" Value="#DCFCE7" />
+                                                                                <Setter Property="BorderBrush" Value="#22C55E" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
                                                                 <Grid>
                                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                                     <Button Width="22" Height="22" Padding="0" Content="{Binding ExpandGlyph}"
                                                                             Click="OnTogglePackageClick" Style="{StaticResource SecondaryButtonStyle}" />
                                                                     <Grid Grid.Column="1" Margin="4,0">
                                                                         <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                                                                        <TextBlock FontWeight="Bold" Foreground="#166534" Text="{Binding Heading}" />
+                                                                        <TextBlock FontWeight="Bold" Text="{Binding Heading}" />
                                                                         <StackPanel Grid.Row="1" Orientation="Horizontal">
                                                                             <TextBlock FontSize="10" Text="{Binding Dimensions}" />
                                                                             <TextBlock Margin="6,0,0,0" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding ProductSummary}" />

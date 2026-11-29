@@ -69,10 +69,10 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $title = "Release $tag"
           $notes = @"
-          - Kalenderwochen, Kalenderkarten und FIX-Hinweise in der Routenuebersicht
-          - Kalenderkarten per Doppelklick bearbeiten, mit Bearbeitungssperre im Mehrbenutzerbetrieb
-          - Fahrzeugkombinationen kompakt anzeigen und Lieferadressen in Google Maps oeffnen
-          - Ladeplan mit Shift-Bereichsauswahl und Warnung bei ueberlappenden Objekten
+          - Ladeplan speichern und anschliessend dieselbe Tour ohne falschen Mehrbenutzer-Konflikt weiterbearbeiten
+          - Einrasten an Kanten, Drehen beim Ziehen und Platzierungsschritte rueckgaengig machen
+          - Produkte ohne Ladeplatzbedarf und platzierungsabhaengige Packstueck-Markierung
+          - Lieferstatus neben dem Produktnamen
           "@
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null

@@ -11,6 +11,29 @@ namespace Tourenplaner.CSharp.Tests.Application;
 public sealed partial class KarteSearchDetailsTests
 {
     [Fact]
+    public void ReopeningLoadPlanDropsOnlyPlacementsForChangedPackages()
+    {
+        var tour = new TourRecord
+        {
+            LoadPlanPackages =
+            [
+                new() { Id = "changed", ProductIds = ["a", "b"] },
+                new() { Id = "unchanged", ProductIds = ["c"] }
+            ],
+            LoadPlanPlacements =
+            [
+                new() { ProductId = "changed" },
+                new() { ProductId = "unchanged" },
+                new() { ProductId = "individual" }
+            ]
+        };
+        var placements = KarteSectionViewModel.GetCurrentLoadPlanPlacements(tour,
+            [new() { Id = "changed", ProductIds = ["a"] }, new() { Id = "unchanged", ProductIds = ["c"] }]);
+
+        Assert.Equal(new[] { "unchanged", "individual" }, placements.Select(item => item.ProductId));
+    }
+
+    [Fact]
     public void MissingDeliveryCityDoesNotDisplayCityFromOrderAddress()
     {
         var order = new Order { Address = "Rudolf-Diesel-Str. 12, 8401 Winterthur",
@@ -241,6 +264,31 @@ public sealed partial class KarteSearchDetailsTests
     {
         public Task<IReadOnlyList<Order>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Order>>([]);
         public Task SaveAllAsync(IEnumerable<Order> orders, CancellationToken cancellationToken = default) => throw new IOException("Test order failure");
+    }
+
+    [Fact]
+    public async Task SingleTourWriteAdvancesOpenEditorVersionForFollowingSave()
+    {
+        var store = new VersionedTourStore();
+        var vm = CreateViewModel(new FixedOrderStore(CreateOrder()), store);
+        SetPrivateField(vm, "_activeTourId", 42);
+        SetPrivateField(vm, "_loadedTourLeaseId", 42);
+        SetPrivateField(vm, "_isLoadedTourEditing", true);
+        SetPrivateField(vm, "_loadedTourEditConcurrencyToken", "v1");
+        var tour = ChangingPreviewTourStore.Create("Test", "v1", "07:30");
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var saveSingle = typeof(KarteSectionViewModel).GetMethod("SaveTourRecordAsync", flags)!;
+        var saveAll = typeof(KarteSectionViewModel).GetMethod("SaveToursAndOrdersAsync", flags)!;
+
+        // The load plan uses the single-tour commit path. The regular editor
+        // save must then build on that committed version without self-conflict.
+        await (Task)saveSingle.Invoke(vm, [tour, new List<TourRecord> { tour }, CancellationToken.None])!;
+        Assert.Equal("v2", GetPrivateField<string>(vm, "_loadedTourEditConcurrencyToken"));
+        vm.EnsureTourEditVersionIsCurrent(tour);
+
+        await (Task)saveAll.Invoke(vm, [new List<TourRecord> { tour }, new List<Order>(), null, null, CancellationToken.None])!;
+        Assert.Equal("v3", GetPrivateField<string>(vm, "_loadedTourEditConcurrencyToken"));
+        vm.EnsureTourEditVersionIsCurrent(tour);
     }
 
     private sealed class TransactionVersionStore : ITourRecordStore, ITourOrderTransactionStore

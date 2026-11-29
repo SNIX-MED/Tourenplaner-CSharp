@@ -31,6 +31,7 @@ public partial class LoadPlanWindow : Window
         Func<Task<IReadOnlyList<AdditionalMaterialGroup>?>> manageAdditionalMaterialGroupsAsync)
     {
         InitializeComponent();
+        PreviewKeyDown += OnPlacementHistoryKeyDown;
         _editProductAsync = editProductAsync;
         _availableAdditionalMaterialGroups = availableAdditionalMaterialGroups;
         _manageAdditionalMaterialGroupsAsync = manageAdditionalMaterialGroupsAsync;
@@ -48,6 +49,13 @@ public partial class LoadPlanWindow : Window
 
     private void OnZoomOutClick(object sender, RoutedEventArgs e) => LoadPlanSurface.ZoomOut();
 
+    private void OnPlacementHistoryKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control || e.Key is not (Key.Z or Key.Y)) return;
+        LoadPlanSurface.ApplyPlacementHistory(redo: e.Key == Key.Y);
+        e.Handled = true;
+    }
+
     private void OnZoomInClick(object sender, RoutedEventArgs e) => LoadPlanSurface.ZoomIn();
 
     private void OnFitViewClick(object sender, RoutedEventArgs e) => LoadPlanSurface.FitView();
@@ -63,6 +71,8 @@ public partial class LoadPlanWindow : Window
         var updatedItems = updatedMaterials.Select(BuildAdditionalMaterialItem).Where(item => item is not null)
             .Cast<LoadPlanProductItem>().ToList();
         var updatedIds = updatedItems.Select(item => item.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (AdditionalMaterials.Any(item => !updatedIds.Contains(item.Id)))
+            LoadPlanSurface.ClearPlacementHistory();
         foreach (var removed in AdditionalMaterials.Where(item => !updatedIds.Contains(item.Id)).ToList())
         {
             LoadPlanSurface.RemoveItem(removed);
@@ -84,10 +94,10 @@ public partial class LoadPlanWindow : Window
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        if (LoadPlanSurface.HasOverlaps)
+        if (LoadPlanSurface.HasPlacementConflicts)
         {
-            MessageBox.Show(this, "Im Ladeplan überlappen sich noch Objekte. Bitte verschieben oder drehen Sie die rot markierten Objekte vor dem Speichern.",
-                "Überlappung im Ladeplan", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Im Ladeplan überlappen sich Objekte oder ragen über eine Ladefläche hinaus. Bitte verschieben oder drehen Sie die rot markierten Objekte vor dem Speichern.",
+                "Platzierungskonflikt im Ladeplan", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         SavedPlacements = LoadPlanSurface.ExportPlacements();
@@ -181,6 +191,7 @@ public partial class LoadPlanWindow : Window
         }
         var dialog = new LoadPlanPackageDialogWindow($"Packstück {order.Packages.Count + 1}") { Owner = this };
         if (dialog.ShowDialog() != true) return;
+        LoadPlanSurface.ClearPlacementHistory();
         AddPackage(order, $"package:{Guid.NewGuid():N}", dialog.PackageName, dialog.PackageType,
             dialog.WidthMm, dialog.DepthMm, dialog.HeightMm, products);
     }
@@ -195,6 +206,7 @@ public partial class LoadPlanWindow : Window
             dimensions.Width, dimensions.Depth, dimensions.Height) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         var wasPlaced = package.PlacementItem.IsPlaced;
+        LoadPlanSurface.ClearPlacementHistory();
         LoadPlanSurface.RemoveItem(package.PlacementItem);
         package.Update(dialog.PackageName, dialog.PackageType,
             CreatePackagePlacementItem(package.Id, dialog.PackageName, dialog.WidthMm, dialog.DepthMm,
@@ -212,6 +224,7 @@ public partial class LoadPlanWindow : Window
         var package = (sender as MenuItem)?.CommandParameter as LoadPlanPackageItem
                       ?? (sender as FrameworkElement)?.DataContext as LoadPlanPackageItem;
         if (package is null) return;
+        LoadPlanSurface.ClearPlacementHistory();
         LoadPlanSurface.RemoveItem(package.PlacementItem);
         foreach (var product in package.Products) product.SetPackage(string.Empty, string.Empty);
         Orders.First(order => string.Equals(order.LoadPlanKey, package.OrderId, StringComparison.OrdinalIgnoreCase))
@@ -241,7 +254,8 @@ public partial class LoadPlanWindow : Window
                         ?? Orders.FirstOrDefault(item => string.Equals(item.OrderId, saved.OrderId, StringComparison.OrdinalIgnoreCase));
             if (order is null) continue;
             var productIds = saved.ProductIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var products = order.Products.Where(product => productIds.Contains(product.Id) && !product.IsInPackage).ToList();
+            var products = order.Products.Where(product => productIds.Contains(product.Id) &&
+                !product.IsInPackage && !product.RequiresNoVehicleSpace).ToList();
             if (products.Count == 0 || saved.WidthMm <= 0 || saved.DepthMm <= 0 || saved.HeightMm < 0) continue;
             AddPackage(order, saved.Id, saved.Name, saved.PackageType, saved.WidthMm, saved.DepthMm, saved.HeightMm, products);
         }
@@ -284,7 +298,7 @@ public partial class LoadPlanWindow : Window
         _productDragStart = e.GetPosition(this);
         _productDragItem = (sender as FrameworkElement)?.DataContext switch
         {
-            LoadPlanProductItem product when !product.IsInPackage => product,
+            LoadPlanProductItem product when !product.IsInPackage && product.CanBePlaced => product,
             LoadPlanPackageItem package => package.PlacementItem,
             _ => null
         };
@@ -305,15 +319,40 @@ public partial class LoadPlanWindow : Window
             foreach (var matching in matchingProducts)
             {
                 var previousDimensions = matching.DimensionsMm;
+                var previouslyRequiredNoSpace = matching.RequiresNoVehicleSpace;
                 matching.UpdateFrom(updated);
-                if (!matching.IsInPackage && matching.IsPlaced && previousDimensions != matching.DimensionsMm)
+                if (previouslyRequiredNoSpace != matching.RequiresNoVehicleSpace ||
+                    (!matching.IsInPackage && previousDimensions != matching.DimensionsMm))
+                {
+                    LoadPlanSurface.ClearPlacementHistory();
                     LoadPlanSurface.RemoveItem(matching);
+                }
             }
             foreach (var package in Orders.SelectMany(order => order.Packages)
                          .Where(package => package.Products.Any(member =>
                              string.Equals(member.SourceOrderId, product.SourceOrderId, StringComparison.OrdinalIgnoreCase) &&
-                             string.Equals(member.SourceProductPositionId, product.SourceProductPositionId, StringComparison.OrdinalIgnoreCase))))
+                             string.Equals(member.SourceProductPositionId, product.SourceProductPositionId, StringComparison.OrdinalIgnoreCase))).ToList())
+            {
+                var excluded = package.Products.Where(member => member.RequiresNoVehicleSpace).ToList();
+                if (excluded.Count > 0)
+                {
+                    LoadPlanSurface.RemoveItem(package.PlacementItem);
+                    foreach (var member in excluded)
+                    {
+                        member.SetPackage(string.Empty, string.Empty);
+                        package.Products.Remove(member);
+                    }
+                    if (package.Products.Count == 0)
+                    {
+                        Orders.First(order => order.Packages.Contains(package)).Packages.Remove(package);
+                        continue;
+                    }
+                    var dimensions = package.PlacementItem.DimensionsMm;
+                    package.Update(package.Name, package.PackageType, CreatePackagePlacementItem(package.Id,
+                        package.Name, dimensions.Width, dimensions.Depth, dimensions.Height, package.Products));
+                }
                 package.RefreshSummary();
+            }
             LoadPlanSurface.InvalidateVisual();
         }
         catch (Exception ex)
@@ -343,6 +382,18 @@ public partial class LoadPlanWindow : Window
         var previousOpacity = dragSource.Opacity;
         dragSource.Opacity = 0.55;
         dragSource.GiveFeedback += OnProductGiveFeedback;
+        var rotationKeyDown = Keyboard.IsKeyDown(Key.R);
+        var snapBypassed = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+        QueryContinueDragEventHandler rotateDuringDrag = (_, _) =>
+        {
+            var pressed = Keyboard.IsKeyDown(Key.R);
+            if (pressed && !rotationKeyDown) LoadPlanSurface.RotateIncomingProduct(item);
+            rotationKeyDown = pressed;
+            var bypass = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+            if (bypass != snapBypassed) LoadPlanSurface.RefreshIncomingPreview(item);
+            snapBypassed = bypass;
+        };
+        dragSource.QueryContinueDrag += rotateDuringDrag;
         try
         {
             DragDrop.DoDragDrop(dragSource, new DataObject(typeof(LoadPlanProductItem), item), DragDropEffects.Move);
@@ -350,6 +401,8 @@ public partial class LoadPlanWindow : Window
         finally
         {
             dragSource.GiveFeedback -= OnProductGiveFeedback;
+            dragSource.QueryContinueDrag -= rotateDuringDrag;
+            LoadPlanSurface.EndIncomingDrag();
             dragSource.Opacity = previousOpacity;
             Mouse.SetCursor(null);
         }
@@ -463,7 +516,7 @@ public sealed class LoadPlanProductItem : INotifyPropertyChanged
 
     public LoadPlanProductItem(string id, string name, int unitNumber, int totalQuantity,
         ProductDimensionsMm dimensions, double weightKg, string stopLetter, string markerShape,
-        string sourceOrderId = "", string sourceProductPositionId = "")
+        string sourceOrderId = "", string sourceProductPositionId = "", bool requiresNoVehicleSpace = false)
     {
         Id = id;
         _name = name;
@@ -475,6 +528,7 @@ public sealed class LoadPlanProductItem : INotifyPropertyChanged
         MarkerShape = markerShape;
         SourceOrderId = sourceOrderId;
         SourceProductPositionId = sourceProductPositionId;
+        RequiresNoVehicleSpace = requiresNoVehicleSpace;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -490,16 +544,18 @@ public sealed class LoadPlanProductItem : INotifyPropertyChanged
     public string SourceOrderId { get; }
     public string SourceProductPositionId { get; }
     public bool HasDimensions => DimensionsMm.Width > 0 && DimensionsMm.Depth > 0;
+    public bool RequiresNoVehicleSpace { get; private set; }
+    public bool CanBePlaced => HasDimensions && !RequiresNoVehicleSpace;
     public string UnitText => TotalQuantity > 1 ? $"{UnitNumber}/{TotalQuantity}" : "1×";
     public string Dimensions => HasDimensions ? DimensionsMm.DisplayText : "Keine Abmessungen";
-    public string CompactDimensions => !HasDimensions
+    public string CompactDimensions => RequiresNoVehicleSpace ? "Kein Ladeplatz nötig" : !HasDimensions
         ? "Keine Abmessungen"
         : DimensionsMm.Height > 0
             ? $"{DimensionsMm.Width} × {DimensionsMm.Depth} × {DimensionsMm.Height} mm"
             : $"{DimensionsMm.Width} × {DimensionsMm.Depth} mm";
     public string WeightText => $"{WeightKg.ToString("0.##", CultureInfo.CurrentCulture)} kg";
     public bool IsInPackage => !string.IsNullOrWhiteSpace(PackageId);
-    public bool CanSelectForPackage => !IsPlaced && !IsInPackage;
+    public bool CanSelectForPackage => !IsPlaced && !IsInPackage && !RequiresNoVehicleSpace;
     public string PackageId => _packageId;
     public string PackageName => _packageName;
 
@@ -542,6 +598,10 @@ public sealed class LoadPlanProductItem : INotifyPropertyChanged
     {
         _name = product.Name?.Trim() ?? string.Empty;
         _weightKg = OrderProductFormatter.ResolveUnitWeightKg(product);
+        RequiresNoVehicleSpace = product.RequiresNoVehicleSpace;
+        if (RequiresNoVehicleSpace) IsSelectedForPackage = false;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RequiresNoVehicleSpace)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanSelectForPackage)));
         var loadDimensions = string.IsNullOrWhiteSpace(product.EffectiveDimensions)
             ? product.Dimensions : product.EffectiveDimensions;
         _dimensionsMm = ProductDimensionsMm.TryParse(loadDimensions, out var parsed) ? parsed : default;
@@ -579,10 +639,13 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
     private const double MaximumZoom = 3.0;
     private IReadOnlyList<LoadPlanAreaItem> _loadingAreas = [];
     private readonly List<PlacedLoadPlanProduct> _placedProducts = [];
+    private readonly Stack<PlacedLoadPlanProduct[]> _undoPlacements = new();
+    private readonly Stack<PlacedLoadPlanProduct[]> _redoPlacements = new();
     private readonly DispatcherTimer _previewTimer;
     private LoadPlanPlacementPreview? _placementPreview;
     private LoadPlanProductItem? _pendingProduct;
     private bool _pendingRotated;
+    private bool _incomingRotated;
     private PlacedLoadPlanProduct? _selectedProduct;
     private PlacedLoadPlanProduct? _movingProduct;
     private bool _movingRotated;
@@ -654,13 +717,11 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
         var areasById = _loadingAreas.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         foreach (var saved in placements ?? [])
         {
-            if (!productsById.TryGetValue(saved.ProductId, out var product) || !product.HasDimensions ||
+            if (!productsById.TryGetValue(saved.ProductId, out var product) || !product.CanBePlaced ||
                 !areasById.TryGetValue(saved.LoadingAreaId, out var area) || !area.HasDimensions) continue;
             var length = (saved.IsRotated ? product.DimensionsMm.Width : product.DimensionsMm.Depth) / 10d;
             var width = (saved.IsRotated ? product.DimensionsMm.Depth : product.DimensionsMm.Width) / 10d;
             var bounds = new Rect(saved.Xcm, saved.Ycm, length, width);
-            if (bounds.Right > area.LengthCm || bounds.Bottom > area.WidthCm ||
-                Overlaps(area, bounds, null)) continue;
             _placedProducts.Add(new PlacedLoadPlanProduct(product, area, bounds, saved.IsRotated));
             product.IsPlaced = true;
         }
@@ -672,8 +733,8 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
         {
             ProductId = x.Product.Id,
             LoadingAreaId = x.Area.Id,
-            Xcm = Math.Round(x.AreaBounds.X, 2),
-            Ycm = Math.Round(x.AreaBounds.Y, 2),
+            Xcm = x.AreaBounds.X,
+            Ycm = x.AreaBounds.Y,
             IsRotated = x.IsRotated
         })
         .ToList();
@@ -685,6 +746,44 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
         item.IsPlaced = false;
         _placedProducts.Remove(placed);
         if (ReferenceEquals(_selectedProduct, placed)) _selectedProduct = null;
+        InvalidateVisual();
+    }
+
+    internal void ClearPlacementHistory()
+    {
+        _undoPlacements.Clear();
+        _redoPlacements.Clear();
+        if (_pendingProduct is not null) CancelPendingPlacement();
+    }
+
+    private PlacedLoadPlanProduct[] CapturePlacements() =>
+        _placedProducts.Select(item => new PlacedLoadPlanProduct(
+            item.Product, item.Area, item.AreaBounds, item.IsRotated)).ToArray();
+
+    private void RecordPlacementChange()
+    {
+        _undoPlacements.Push(CapturePlacements());
+        _redoPlacements.Clear();
+    }
+
+    internal void ApplyPlacementHistory(bool redo)
+    {
+        if (_movingProduct is not null || _isPanning) return;
+        var source = redo ? _redoPlacements : _undoPlacements;
+        var destination = redo ? _undoPlacements : _redoPlacements;
+        if (!source.TryPop(out var restored)) return;
+        destination.Push(CapturePlacements());
+        CancelPendingPlacement();
+        var selected = _selectedProduct?.Product;
+        var restoredProducts = restored.Select(item => item.Product).ToHashSet();
+        foreach (var item in _placedProducts)
+        {
+            if (!restoredProducts.Contains(item.Product)) item.Product.IsPlaced = false;
+        }
+        _placedProducts.Clear();
+        _placedProducts.AddRange(restored);
+        foreach (var item in restored) item.Product.IsPlaced = true;
+        _selectedProduct = _placedProducts.FirstOrDefault(item => ReferenceEquals(item.Product, selected));
         InvalidateVisual();
     }
 
@@ -775,7 +874,7 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
     private void OnDragOver(object sender, DragEventArgs e)
     {
         if (e.Data.GetData(typeof(LoadPlanProductItem)) is not LoadPlanProductItem product ||
-            product.IsPlaced || !product.HasDimensions)
+            product.IsPlaced || !product.CanBePlaced)
         {
             ClearPlacementPreview();
             e.Effects = DragDropEffects.None;
@@ -783,30 +882,49 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
             return;
         }
 
-        UpdatePlacementPreview(product, e.GetPosition(this), null, false);
+        UpdatePlacementPreview(product, e.GetPosition(this), null, _incomingRotated);
         StartPreviewAnimation();
         InvalidateVisual();
-        e.Effects = _placementPreview?.Fits == true ? DragDropEffects.Move : DragDropEffects.None;
+        e.Effects = _placementPreview is not null ? DragDropEffects.Move : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void OnDragLeave(object sender, DragEventArgs e) => ClearPlacementPreview();
 
+    internal void RotateIncomingProduct(LoadPlanProductItem product)
+    {
+        _incomingRotated = !_incomingRotated;
+        RefreshIncomingPreview(product);
+    }
+
+    internal void RefreshIncomingPreview(LoadPlanProductItem product)
+    {
+        if (_placementPreview is null) return;
+        UpdatePlacementPreview(product, Mouse.GetPosition(this), null, _incomingRotated);
+        InvalidateVisual();
+    }
+
+    internal void EndIncomingDrag()
+    {
+        _incomingRotated = false;
+        if (_pendingProduct is null) ClearPlacementPreview();
+    }
+
     private void OnDrop(object sender, DragEventArgs e)
     {
         if (e.Data.GetData(typeof(LoadPlanProductItem)) is not LoadPlanProductItem product ||
-            product.IsPlaced || !product.HasDimensions)
+            product.IsPlaced || !product.CanBePlaced)
         {
             e.Effects = DragDropEffects.None;
             e.Handled = true;
             return;
         }
 
-        var preview = CreatePreview(product, e.GetPosition(this), null, false);
-        if (preview is null || !preview.Fits)
+        var preview = CreatePreview(product, e.GetPosition(this), null, _incomingRotated);
+        if (preview is null)
         {
             _pendingProduct = product;
-            _pendingRotated = false;
+            _pendingRotated = _incomingRotated;
             _placementPreview = preview;
             Focus();
             StartPreviewAnimation();
@@ -816,9 +934,11 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
             return;
         }
 
-        var placed = new PlacedLoadPlanProduct(product, preview.Area, preview.AreaBounds, false);
+        var placed = new PlacedLoadPlanProduct(product, preview.Area, preview.AreaBounds, preview.IsRotated);
+        RecordPlacementChange();
         _placedProducts.Add(placed);
         _selectedProduct = placed;
+        Focus();
         product.IsPlaced = true;
         _pendingProduct = null;
         ClearPlacementPreview();
@@ -838,18 +958,71 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
         var offset = ignoredProduct is null ? new Vector(lengthCm / 2d, widthCm / 2d) : _movePointerOffset;
         var xCm = (pointer.X - target.Bounds.Left) / target.Scale - offset.X;
         var yCm = (pointer.Y - target.Bounds.Top) / target.Scale - offset.Y;
-        var fits = lengthCm <= target.Area.LengthCm && widthCm <= target.Area.WidthCm;
-        if (fits)
+        var candidate = ConstrainPlacement(target.Area, xCm, yCm, lengthCm, widthCm);
+        double? guideX = null;
+        double? guideY = null;
+        if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
         {
-            xCm = Math.Clamp(xCm, 0, target.Area.LengthCm - lengthCm);
-            yCm = Math.Clamp(yCm, 0, target.Area.WidthCm - widthCm);
+            var neighbors = _placedProducts.Where(item => !ReferenceEquals(item, ignoredProduct) &&
+                ReferenceEquals(item.Area, target.Area)).Select(item => item.AreaBounds).ToArray();
+            var tolerance = 8 / target.Scale;
+            var x = SnapAxis(candidate.X, lengthCm, target.Area.LengthCm, tolerance,
+                neighbors.SelectMany(bounds => new[] { bounds.Left, bounds.Right }));
+            var y = SnapAxis(candidate.Y, widthCm, target.Area.WidthCm, tolerance,
+                neighbors.SelectMany(bounds => new[] { bounds.Top, bounds.Bottom }));
+            candidate = new Rect(x.Position, y.Position, lengthCm, widthCm);
+            guideX = x.Guide;
+            guideY = y.Guide;
         }
-        var candidate = new Rect(xCm, yCm, lengthCm, widthCm);
-        var overlaps = Overlaps(target.Area, candidate, ignoredProduct);
-        return new LoadPlanPlacementPreview(product, target.Area, candidate, fits, fits && !overlaps, rotated);
+        return new LoadPlanPlacementPreview(product, target.Area, candidate,
+            !HasPlacementConflict(target.Area, candidate, ignoredProduct), rotated, guideX, guideY);
     }
 
-    public bool HasOverlaps => _placedProducts.Any(item => Overlaps(item.Area, item.AreaBounds, item));
+    internal static (double Position, double? Guide) SnapAxis(double position, double size, double areaSize,
+        double tolerance, IEnumerable<double> productEdges)
+    {
+        var remaining = areaSize - size;
+        var minimum = Math.Min(0, remaining);
+        var maximum = Math.Max(0, remaining);
+        var bestDistance = double.PositiveInfinity;
+        var bestPosition = position;
+        double? guide = null;
+        foreach (var edge in productEdges.Prepend(areaSize).Prepend(0))
+        {
+            Consider(edge, edge);
+            Consider(edge - size, edge);
+        }
+        return (bestPosition, guide);
+
+        void Consider(double snapped, double edge)
+        {
+            const double boundaryTolerance = 1e-6;
+            if (snapped < minimum - boundaryTolerance || snapped > maximum + boundaryTolerance) return;
+            snapped = Math.Clamp(snapped, minimum, maximum);
+            var distance = Math.Abs(snapped - position);
+            if (distance > tolerance || distance >= bestDistance) return;
+            bestDistance = distance;
+            bestPosition = snapped;
+            guide = edge;
+        }
+    }
+
+    private static Rect ConstrainPlacement(LoadPlanAreaItem area, double x, double y, double length, double width)
+    {
+        var remainingLength = area.LengthCm - length;
+        var remainingWidth = area.WidthCm - width;
+        return new Rect(
+            Math.Clamp(x, Math.Min(0, remainingLength), Math.Max(0, remainingLength)),
+            Math.Clamp(y, Math.Min(0, remainingWidth), Math.Max(0, remainingWidth)),
+            length, width);
+    }
+
+    public bool HasPlacementConflicts => _placedProducts.Any(item => HasPlacementConflict(item.Area, item.AreaBounds, item));
+
+    private bool HasPlacementConflict(LoadPlanAreaItem area, Rect bounds, PlacedLoadPlanProduct? ignored) =>
+        bounds.Left < -1e-6 || bounds.Top < -1e-6 ||
+        bounds.Right > area.LengthCm + 1e-6 || bounds.Bottom > area.WidthCm + 1e-6 ||
+        Overlaps(area, bounds, ignored);
 
     private bool Overlaps(LoadPlanAreaItem area, Rect bounds, PlacedLoadPlanProduct? ignored) =>
         _placedProducts.Any(item => !ReferenceEquals(item, ignored) && ReferenceEquals(item.Area, area) &&
@@ -892,10 +1065,11 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
                 e.Handled = true;
                 return;
             }
-            var target = _placementPreview?.Fits == true ? _placementPreview : null;
+            var target = CreatePreview(_pendingProduct, point, null, _pendingRotated);
             if (target is not null)
             {
                 var placed = new PlacedLoadPlanProduct(_pendingProduct, target.Area, target.AreaBounds, target.IsRotated);
+                RecordPlacementChange();
                 _placedProducts.Add(placed);
                 _selectedProduct = placed;
                 _pendingProduct.IsPlaced = true;
@@ -938,8 +1112,8 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
             (point.Y - layout.Bounds.Top) / layout.Scale - hit.AreaBounds.Y);
         _movingProduct = hit;
         _movingRotated = hit.IsRotated;
-        _placementPreview = new LoadPlanPlacementPreview(hit.Product, hit.Area, hit.AreaBounds, true,
-            !Overlaps(hit.Area, hit.AreaBounds, hit), hit.IsRotated);
+        _placementPreview = new LoadPlanPlacementPreview(hit.Product, hit.Area, hit.AreaBounds,
+            !HasPlacementConflict(hit.Area, hit.AreaBounds, hit), hit.IsRotated);
         CaptureMouse();
         StartPreviewAnimation();
         InvalidateVisual();
@@ -993,8 +1167,12 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
             return;
         }
         if (_movingProduct is null) return;
-        if (_placementPreview?.Fits == true)
+        if (_placementPreview is not null &&
+            (!ReferenceEquals(_movingProduct.Area, _placementPreview.Area) ||
+             _movingProduct.AreaBounds != _placementPreview.AreaBounds ||
+             _movingProduct.IsRotated != _placementPreview.IsRotated))
         {
+            RecordPlacementChange();
             _movingProduct.Area = _placementPreview.Area;
             _movingProduct.AreaBounds = _placementPreview.AreaBounds;
             _movingProduct.IsRotated = _placementPreview.IsRotated;
@@ -1019,16 +1197,14 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
     private void RotateSelectedProduct()
     {
         if (_selectedProduct is null) return;
+        RecordPlacementChange();
         var selected = _selectedProduct;
         var newWidth = selected.AreaBounds.Height;
         var newHeight = selected.AreaBounds.Width;
         var center = new Point(selected.AreaBounds.X + selected.AreaBounds.Width / 2d,
             selected.AreaBounds.Y + selected.AreaBounds.Height / 2d);
-        var x = Math.Clamp(center.X - newWidth / 2d, 0, Math.Max(0, selected.Area.LengthCm - newWidth));
-        var y = Math.Clamp(center.Y - newHeight / 2d, 0, Math.Max(0, selected.Area.WidthCm - newHeight));
-        var candidate = new Rect(x, y, newWidth, newHeight);
-        if (newWidth > selected.Area.LengthCm || newHeight > selected.Area.WidthCm) return;
-        selected.AreaBounds = candidate;
+        selected.AreaBounds = ConstrainPlacement(selected.Area,
+            center.X - newWidth / 2d, center.Y - newHeight / 2d, newWidth, newHeight);
         selected.IsRotated = !selected.IsRotated;
         InvalidateVisual();
     }
@@ -1036,10 +1212,8 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
     private void RemoveSelectedProduct()
     {
         if (_selectedProduct is null) return;
-        _selectedProduct.Product.IsPlaced = false;
-        _placedProducts.Remove(_selectedProduct);
-        _selectedProduct = null;
-        InvalidateVisual();
+        RecordPlacementChange();
+        RemoveItem(_selectedProduct.Product);
     }
 
     private void RotatePendingProduct(Point pointer)
@@ -1067,6 +1241,7 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
 
     private void OnSurfaceKeyDown(object sender, KeyEventArgs e)
     {
+        if (RefreshPreviewForAlt(e)) return;
         if (e.Key == Key.Space)
         {
             _spacePressed = true;
@@ -1082,7 +1257,15 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
             e.Handled = true;
             return;
         }
-        if (_pendingProduct is null) return;
+        if (_pendingProduct is null)
+        {
+            if (e.Key == Key.R && _selectedProduct is not null)
+            {
+                RotateSelectedProduct();
+                e.Handled = true;
+            }
+            return;
+        }
         if (e.Key == Key.R)
         {
             RotatePendingProduct(Mouse.GetPosition(this));
@@ -1097,10 +1280,26 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
 
     private void OnSurfaceKeyUp(object sender, KeyEventArgs e)
     {
+        if (RefreshPreviewForAlt(e)) return;
         if (e.Key != Key.Space) return;
         _spacePressed = false;
         if (!_isPanning) Cursor = Cursors.Arrow;
         e.Handled = true;
+    }
+
+    private bool RefreshPreviewForAlt(KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is not (Key.LeftAlt or Key.RightAlt)) return false;
+        var pointer = Mouse.GetPosition(this);
+        if (_movingProduct is not null)
+            UpdatePlacementPreview(_movingProduct.Product, pointer, _movingProduct, _movingRotated);
+        else if (_pendingProduct is not null)
+            UpdatePlacementPreview(_pendingProduct, pointer, null, _pendingRotated);
+        else return false;
+        InvalidateVisual();
+        e.Handled = true;
+        return true;
     }
 
     private void OnSurfaceMouseDown(object sender, MouseButtonEventArgs e)
@@ -1202,7 +1401,7 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
             if (layout is null) continue;
             var rect = ToScreenRect(placed.AreaBounds, layout);
             var selected = ReferenceEquals(placed, _selectedProduct);
-            var overlaps = Overlaps(placed.Area, placed.AreaBounds, placed);
+            var overlaps = HasPlacementConflict(placed.Area, placed.AreaBounds, placed);
             var fill = overlaps ? Color.FromArgb(210, 239, 68, 68) : Color.FromArgb(210, 34, 197, 94);
             var outline = overlaps ? Brushes.DarkRed : new SolidColorBrush(Color.FromRgb(21, 128, 61));
             context.DrawRoundedRectangle(new SolidColorBrush(fill),
@@ -1322,6 +1521,19 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
         var fill = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
         var pen = new Pen(new SolidColorBrush(color), 2) { DashStyle = DashStyles.Dash };
         context.DrawRoundedRectangle(fill, pen, rect, 5, 5);
+        var guidePen = new Pen(Brushes.RoyalBlue, 1) { DashStyle = DashStyles.Dash };
+        if (preview.GuideX is double guideX)
+        {
+            var x = layout.Bounds.Left + guideX * layout.Scale;
+            context.DrawLine(guidePen, new Point(x, Math.Max(layout.Bounds.Top, rect.Top - 24)),
+                new Point(x, Math.Min(layout.Bounds.Bottom, rect.Bottom + 24)));
+        }
+        if (preview.GuideY is double guideY)
+        {
+            var y = layout.Bounds.Top + guideY * layout.Scale;
+            context.DrawLine(guidePen, new Point(Math.Max(layout.Bounds.Left, rect.Left - 24), y),
+                new Point(Math.Min(layout.Bounds.Right, rect.Right + 24), y));
+        }
         var dimensions = $"{preview.AreaBounds.Width * 10:0} × {preview.AreaBounds.Height * 10:0} mm";
         var text = new FormattedText(dimensions, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface("Segoe UI Semibold"), 11, valid ? Brushes.DarkGreen : Brushes.DarkRed,
@@ -1526,9 +1738,10 @@ internal sealed record LoadPlanPlacementPreview(
     LoadPlanProductItem Product,
     LoadPlanAreaItem Area,
     Rect AreaBounds,
-    bool Fits,
     bool IsValid,
-    bool IsRotated);
+    bool IsRotated,
+    double? GuideX = null,
+    double? GuideY = null);
 
 internal sealed class PlacedLoadPlanProduct(
     LoadPlanProductItem product,

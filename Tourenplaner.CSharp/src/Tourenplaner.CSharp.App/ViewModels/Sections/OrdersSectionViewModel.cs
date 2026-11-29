@@ -1461,6 +1461,7 @@ public sealed class OrdersSectionViewModel : SectionViewModelBase
                 WeightKg = p.WeightKg,
                 Dimensions = p.Dimensions,
                 EffectiveUnitWeightKg = p.EffectiveUnitWeightKg,
+                RequiresNoVehicleSpace = p.RequiresNoVehicleSpace,
                 EffectiveDimensions = p.EffectiveDimensions,
                 DeliveryStatus = OrderProductInfo.NormalizeDeliveryStatus(p.DeliveryStatus)
             }).ToList(),

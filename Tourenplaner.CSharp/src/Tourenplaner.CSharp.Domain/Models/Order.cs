@@ -280,6 +280,8 @@ public sealed class OrderProductInfo
     public double WeightKg { get; set; }
     public string Dimensions { get; set; } = string.Empty;
     public double? EffectiveUnitWeightKg { get; set; }
+    public bool RequiresNoVehicleSpace { get; set; }
+
     public string EffectiveDimensions { get; set; } = string.Empty;
     public string DeliveryStatus { get; set; } = DefaultDeliveryStatus;
 

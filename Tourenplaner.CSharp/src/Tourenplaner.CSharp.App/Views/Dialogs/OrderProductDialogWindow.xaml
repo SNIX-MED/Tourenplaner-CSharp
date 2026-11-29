@@ -23,8 +23,23 @@
                 <StackPanel Margin="0,0,4,0">
                 <TextBlock FontSize="28" FontWeight="Bold" Text="{Binding Heading}" />
 
-                <TextBlock Margin="0,16,0,0" FontWeight="SemiBold" Text="Produktname" />
-                <TextBox Margin="0,6,0,0" Height="38" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                <Grid Margin="0,16,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold" Text="Produktname" />
+                        <TextBox Margin="0,6,0,0" Height="38" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock FontWeight="SemiBold" Text="Lieferstatus" />
+                        <ComboBox Margin="0,6,0,0" Height="38"
+                                  ItemsSource="{Binding DeliveryStatusOptions}"
+                                  SelectedItem="{Binding SelectedDeliveryStatus, Mode=TwoWay}" />
+                    </StackPanel>
+                </Grid>
 
                 <Grid Margin="0,16,0,0">
                     <Grid.ColumnDefinitions>
@@ -111,11 +126,8 @@
                     </Expander>
                 </Border>
 
-                <TextBlock Margin="0,16,0,0" FontWeight="SemiBold" Text="Lieferstatus" />
-                <ComboBox Margin="0,6,0,0"
-                          Height="38"
-                          ItemsSource="{Binding DeliveryStatusOptions}"
-                          SelectedItem="{Binding SelectedDeliveryStatus, Mode=TwoWay}" />
+                <CheckBox Margin="0,16,0,0" Content="Benötigt keinen Platz im Fahrzeug"
+                          IsChecked="{Binding RequiresNoVehicleSpace, Mode=TwoWay}" />
 
                 </StackPanel>
             </ScrollViewer>

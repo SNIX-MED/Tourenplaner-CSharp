@@ -522,7 +522,7 @@ public sealed class ManualOrderDialogViewModel : INotifyPropertyChanged
     public bool CanChangeSelectedProductStatus => _selectedProductLines.Count > 0;
 
     public bool CanCreatePackage => _selectedProductLines.Count >= 2 &&
-        _selectedProductLines.All(product => !IsProductPackaged(product.PositionId));
+        _selectedProductLines.All(product => !product.RequiresNoVehicleSpace && !IsProductPackaged(product.PositionId));
 
     public string SelectedProductsSummary => _selectedProductLines.Count switch
     {
@@ -568,7 +568,7 @@ public sealed class ManualOrderDialogViewModel : INotifyPropertyChanged
     }
 
     public IReadOnlyList<ProductLineInput> GetSelectedProductsForPackage() =>
-        _selectedProductLines.Where(product => !IsProductPackaged(product.PositionId)).ToList();
+        _selectedProductLines.Where(product => !product.RequiresNoVehicleSpace && !IsProductPackaged(product.PositionId)).ToList();
 
     public void CreatePackage(string name, string packageType, int widthMm, int depthMm, int heightMm,
         IReadOnlyList<ProductLineInput> products)
@@ -1605,6 +1605,8 @@ public sealed class ProductLineInput : INotifyPropertyChanged
         set => SetProperty(ref _effectiveUnitWeightKg, value is >= 0 ? value : null);
     }
 
+    public bool RequiresNoVehicleSpace { get; set; }
+
     public string EffectiveDimensions
     {
         get => _effectiveDimensions;
@@ -1674,6 +1676,7 @@ public sealed class ProductLineInput : INotifyPropertyChanged
             WeightKg = OrderProductInfo.NormalizeQuantity(Quantity) * Math.Max(0d, UnitWeightKg),
             Dimensions = (Dimensions ?? string.Empty).Trim(),
             EffectiveUnitWeightKg = EffectiveUnitWeightKg,
+            RequiresNoVehicleSpace = RequiresNoVehicleSpace,
             EffectiveDimensions = (EffectiveDimensions ?? string.Empty).Trim(),
             DeliveryStatus = OrderProductInfo.NormalizeDeliveryStatus(DeliveryStatus)
         };
@@ -1692,6 +1695,7 @@ public sealed class ProductLineInput : INotifyPropertyChanged
             UnitWeightKg = OrderProductFormatter.ResolveUnitWeightKg(product),
             Dimensions = product.Dimensions ?? string.Empty,
             EffectiveUnitWeightKg = product.EffectiveUnitWeightKg,
+            RequiresNoVehicleSpace = product.RequiresNoVehicleSpace,
             EffectiveDimensions = product.EffectiveDimensions ?? string.Empty,
             DeliveryStatus = OrderProductInfo.NormalizeDeliveryStatus(product.DeliveryStatus)
         };

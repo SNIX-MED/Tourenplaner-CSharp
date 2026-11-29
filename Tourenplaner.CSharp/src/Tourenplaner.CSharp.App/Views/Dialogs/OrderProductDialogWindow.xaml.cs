@@ -151,6 +151,7 @@ public sealed class OrderProductDialogViewModel : ObservableObject
             _heightMmText = dimensions.Height.ToString(CultureInfo.InvariantCulture);
         }
         _effectiveUnitWeightKgText = existingProduct.EffectiveUnitWeightKg?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty;
+        RequiresNoVehicleSpace = existingProduct.RequiresNoVehicleSpace;
         if (ProductDimensionsMm.TryParse(existingProduct.EffectiveDimensions, out var effectiveDimensions))
         {
             _effectiveWidthMmText = effectiveDimensions.Width.ToString(CultureInfo.InvariantCulture);
@@ -261,6 +262,8 @@ public sealed class OrderProductDialogViewModel : ObservableObject
 
     public IReadOnlyList<string> DeliveryStatusOptions => OrderProductInfo.DeliveryStatusOptions;
 
+    public bool RequiresNoVehicleSpace { get; set; }
+
     public string SelectedDeliveryStatus
     {
         get => _selectedDeliveryStatus;
@@ -281,7 +284,8 @@ public sealed class OrderProductDialogViewModel : ObservableObject
             _ = TryParseNonZeroInt(QuantityText, out var quantity);
             _ = TryParseNonNegativeDouble(UnitWeightKgText, out var unitWeightKg);
             var totalWeightKg = quantity * unitWeightKg;
-            var dimensionsText = TryParseDimensions(out var dimensions) ? dimensions.DisplayText : string.Empty;
+            var dimensionsText = TryParseDimensions(out var dimensions) && dimensions.Width > 0
+                ? dimensions.DisplayText : string.Empty;
             _ = TryParseOptionalEffectiveWeight(out var effectiveWeight);
             _ = TryParseOptionalEffectiveDimensions(out var effectiveDimensions);
             var product = new OrderProductInfo
@@ -294,6 +298,7 @@ public sealed class OrderProductDialogViewModel : ObservableObject
                 WeightKg = totalWeightKg,
                 Dimensions = dimensionsText,
                 EffectiveUnitWeightKg = effectiveWeight,
+                RequiresNoVehicleSpace = RequiresNoVehicleSpace,
                 EffectiveDimensions = effectiveDimensions?.DisplayText ?? string.Empty,
                 DeliveryStatus = OrderProductInfo.NormalizeDeliveryStatus(SelectedDeliveryStatus)
             };
@@ -350,8 +355,9 @@ public sealed class OrderProductDialogViewModel : ObservableObject
             ExpectedDelivery = (ExpectedDelivery ?? string.Empty).Trim(),
             Quantity = quantity,
             UnitWeightKg = unitWeightKg,
-            Dimensions = dimensions.DisplayText,
+            Dimensions = dimensions.Width > 0 ? dimensions.DisplayText : string.Empty,
             EffectiveUnitWeightKg = effectiveWeight,
+            RequiresNoVehicleSpace = RequiresNoVehicleSpace,
             EffectiveDimensions = effectiveDimensions?.DisplayText ?? string.Empty,
             DeliveryStatus = OrderProductInfo.NormalizeDeliveryStatus(SelectedDeliveryStatus)
         };

@@ -115,6 +115,7 @@ public sealed class OrderImportMapper
             {
                 PositionId = previousProduct?.PositionId ?? _createPositionId(),
                 ExternalPositionId = previousProduct?.ExternalPositionId ?? string.Empty,
+                RequiresNoVehicleSpace = previousProduct?.RequiresNoVehicleSpace ?? false,
                 Name = (xmlProduct.Bezeichnung ?? string.Empty).Trim(),
                 Supplier = !string.IsNullOrWhiteSpace(xmlProduct.Lieferant)
                     ? xmlProduct.Lieferant.Trim()

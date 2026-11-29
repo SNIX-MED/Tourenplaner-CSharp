@@ -28,7 +28,7 @@ public class CreateTourFullStatusTests
     [InlineData(true, true)]
     public void FixedDeliveryOrderDoesNotReplaceManualFlag(bool automatic, bool manual)
     {
-        var vm = new CreateTourDialogViewModel("25.11.2026", "Tour", "08", "00",
+        var vm = new CreateTourDialogViewModel(DateTime.Today.ToString("dd.MM.yyyy"), "Tour", "08", "00",
             [new("V", "Fahrzeug")], [], [new("E", "Mitarbeiter", false)],
             selectedVehicleId: "V", selectedEmployeeIds: ["E"])
         {

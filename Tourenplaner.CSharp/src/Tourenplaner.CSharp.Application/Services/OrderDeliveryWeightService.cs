@@ -18,6 +18,7 @@ public static class OrderDeliveryWeightService
             Quantity = quantities[p.PositionId], UnitWeightKg = Common.OrderProductWeightNormalization.ResolveUnitWeightKg(p),
             WeightKg = Common.OrderProductWeightNormalization.ResolveUnitWeightKg(p) * quantities[p.PositionId],
             ExpectedDelivery = p.ExpectedDelivery, DeliveryStatus = p.DeliveryStatus, Dimensions = p.Dimensions,
+            RequiresNoVehicleSpace = p.RequiresNoVehicleSpace,
             EffectiveUnitWeightKg = p.EffectiveUnitWeightKg, EffectiveDimensions = p.EffectiveDimensions
         }).ToList();
     }

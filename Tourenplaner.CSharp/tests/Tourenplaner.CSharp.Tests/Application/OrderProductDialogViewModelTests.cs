@@ -6,6 +6,28 @@ namespace Tourenplaner.CSharp.Tests.Application;
 public class OrderProductDialogViewModelTests
 {
     [Fact]
+    public void ProductWithoutVehicleSpaceCanBeSavedWithoutDimensionsAndReopened()
+    {
+        var editor = new OrderProductDialogViewModel
+        {
+            Name = "Serviceleistung",
+            UnitWeightKgText = "0",
+            RequiresNoVehicleSpace = true
+        };
+
+        Assert.True(editor.TryBuildResult(out var result, out var error), error);
+        var saved = result.ToOrderProductInfo();
+        Assert.True(saved.RequiresNoVehicleSpace);
+        Assert.Empty(saved.Dimensions);
+
+        var reopened = new OrderProductDialogViewModel(ProductLineInput.FromOrderProductInfo(saved));
+        Assert.True(reopened.RequiresNoVehicleSpace);
+        reopened.RequiresNoVehicleSpace = false;
+        Assert.True(reopened.TryBuildResult(out var restored, out error), error);
+        Assert.False(restored.ToOrderProductInfo().RequiresNoVehicleSpace);
+    }
+
+    [Fact]
     public void ExpectedDelivery_IsLoadedTrimmedAndSavedWithProduct()
     {
         var source = new ProductLineInput

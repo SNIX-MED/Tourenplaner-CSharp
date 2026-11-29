@@ -868,6 +868,7 @@ public sealed partial class KarteSectionViewModel
                 WeightKg = OrderProductFormatter.ResolveUnitWeightKg(x) * quantity,
                 Dimensions = x.Dimensions,
                 EffectiveUnitWeightKg = x.EffectiveUnitWeightKg,
+                RequiresNoVehicleSpace = x.RequiresNoVehicleSpace,
                 EffectiveDimensions = x.EffectiveDimensions,
                 DeliveryStatus = x.DeliveryStatus
             }
@@ -5869,9 +5870,15 @@ public sealed partial class KarteSectionViewModel
 
     private List<TourLoadPlanPackage> BuildEffectiveLoadPlanPackages(TourRecord tour, IReadOnlyList<LoadPlanOrderItem> orders)
     {
+        var excludedProductIds = orders.SelectMany(order => order.Products)
+            .Where(product => product.RequiresNoVehicleSpace)
+            .Select(product => product.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var packages = CloneLoadPlanPackages(tour.LoadPlanPackages)
             .Where(package => !package.Id.StartsWith("order-package:", StringComparison.OrdinalIgnoreCase))
             .ToList();
+        foreach (var package in packages)
+            package.ProductIds.RemoveAll(excludedProductIds.Contains);
+        packages.RemoveAll(package => package.ProductIds.Count == 0);
         foreach (var loadOrder in orders)
         {
             var sourceOrder = _allOrders.FirstOrDefault(order => string.Equals(order.Id, loadOrder.OrderId, StringComparison.OrdinalIgnoreCase));
@@ -5879,7 +5886,8 @@ public sealed partial class KarteSectionViewModel
             {
                 var packageId = $"order-package:{package.Id}";
                 var positions = (package.ProductPositionIds ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var productIds = loadOrder.Products.Where(product => positions.Contains(product.SourceProductPositionId))
+                var productIds = loadOrder.Products.Where(product => !product.RequiresNoVehicleSpace &&
+                    positions.Contains(product.SourceProductPositionId))
                     .Select(product => product.Id).ToList();
                 if (productIds.Count == 0) continue;
                 var existing = packages.FirstOrDefault(candidate => string.Equals(candidate.Id, packageId, StringComparison.OrdinalIgnoreCase));
@@ -5911,7 +5919,8 @@ public sealed partial class KarteSectionViewModel
         foreach (var product in orders.SelectMany(order => order.Products).OrderBy(product => product.Id, StringComparer.OrdinalIgnoreCase))
             value.Append(product.Id).Append('|').Append(product.Name).Append('|')
                 .Append(product.DimensionsMm.Width).Append('|').Append(product.DimensionsMm.Depth).Append('|').Append(product.DimensionsMm.Height).Append('|')
-                .Append(product.WeightKg.ToString("R", CultureInfo.InvariantCulture)).AppendLine();
+                .Append(product.WeightKg.ToString("R", CultureInfo.InvariantCulture))
+                .Append(product.RequiresNoVehicleSpace ? "|no-loading-space" : string.Empty).AppendLine();
         foreach (var group in (tour.AdditionalMaterials ?? []).OrderBy(group => group.GroupId, StringComparer.OrdinalIgnoreCase))
         {
             value.Append("material-group|").Append(group.GroupId).Append('|').Append(group.GroupName).Append('|')
@@ -5953,7 +5962,7 @@ public sealed partial class KarteSectionViewModel
             additionalMaterials,
             loadingAreas,
             loadPlanPackages,
-            tour?.LoadPlanPlacements ?? [],
+            GetCurrentLoadPlanPlacements(tour, loadPlanPackages),
             EditLoadPlanProductAsync,
             _additionalMaterialGroups,
             tour?.AdditionalMaterials ?? [],
@@ -5966,9 +5975,17 @@ public sealed partial class KarteSectionViewModel
 
         try
         {
-            var current = _tourMutationStore is not null
-                ? await _tourMutationStore.GetByIdAsync(tour.Id)
-                : (await _tourRepository.LoadAsync()).FirstOrDefault(candidate => candidate.Id == tour.Id);
+            List<TourRecord>? fallbackSnapshot = null;
+            TourRecord? current;
+            if (_tourMutationStore is not null)
+            {
+                current = await _tourMutationStore.GetByIdAsync(tour.Id);
+            }
+            else
+            {
+                fallbackSnapshot = (await _tourRepository.LoadAsync()).ToList();
+                current = fallbackSnapshot.FirstOrDefault(candidate => candidate.Id == tour.Id);
+            }
             if (current is null)
             {
                 ToastNotificationService.ShowInfo("Die Tour wurde zwischenzeitlich gelöscht.");
@@ -5997,17 +6014,14 @@ public sealed partial class KarteSectionViewModel
             current.AdditionalMaterials = CloneAdditionalMaterials(dialog.SavedAdditionalMaterials);
             current.LoadPlanSourceSignature = BuildLoadPlanSourceSignature(current, orders, loadingAreas, current.LoadPlanPackages);
             current.LoadPlanSavedAtUtc = DateTimeOffset.UtcNow;
-            if (_tourMutationStore is not null)
+            if (fallbackSnapshot is not null)
             {
-                await _tourMutationStore.UpsertAsync(current);
+                var index = fallbackSnapshot.FindIndex(candidate => candidate.Id == current.Id);
+                if (index >= 0) fallbackSnapshot[index] = current;
             }
-            else
-            {
-                var allTours = (await _tourRepository.LoadAsync()).ToList();
-                var index = allTours.FindIndex(candidate => candidate.Id == current.Id);
-                if (index >= 0) allTours[index] = current;
-                await _tourRepository.SaveAsync(allTours);
-            }
+            // Keep the active editor on the version produced by its own
+            // load-plan write, so its next save is not treated as foreign.
+            await SaveTourRecordAsync(current, fallbackSnapshot ?? []);
 
             var localIndex = _savedTours.FindIndex(candidate => candidate.Id == current.Id);
             if (localIndex >= 0) _savedTours[localIndex] = current;
@@ -6020,6 +6034,22 @@ public sealed partial class KarteSectionViewModel
         {
             ToastNotificationService.ShowInfo($"Ladeplan konnte nicht gespeichert werden: {ex.Message}");
         }
+    }
+
+    internal static List<TourLoadPlanPlacement> GetCurrentLoadPlanPlacements(TourRecord? tour,
+        IReadOnlyList<TourLoadPlanPackage> effectivePackages)
+    {
+        var changedPackageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var saved in tour?.LoadPlanPackages ?? [])
+        {
+            var current = effectivePackages.FirstOrDefault(package =>
+                string.Equals(package.Id, saved.Id, StringComparison.OrdinalIgnoreCase));
+            if (current is null || !new HashSet<string>(saved.ProductIds ?? [], StringComparer.OrdinalIgnoreCase)
+                    .SetEquals(current.ProductIds))
+                changedPackageIds.Add(saved.Id);
+        }
+        return (tour?.LoadPlanPlacements ?? [])
+            .Where(placement => !changedPackageIds.Contains(placement.ProductId)).ToList();
     }
 
     private async Task<IReadOnlyList<AdditionalMaterialGroup>?> ManageAdditionalMaterialGroupsFromLoadPlanAsync()
@@ -6153,6 +6183,7 @@ public sealed partial class KarteSectionViewModel
                         WeightKg = OrderProductFormatter.ResolveUnitWeightKg(product) * quantities[product.PositionId],
                         Dimensions = product.Dimensions,
                         EffectiveUnitWeightKg = product.EffectiveUnitWeightKg,
+                        RequiresNoVehicleSpace = product.RequiresNoVehicleSpace,
                         EffectiveDimensions = product.EffectiveDimensions
                     })
                     .ToList();
@@ -6179,7 +6210,7 @@ public sealed partial class KarteSectionViewModel
                     stopLetter,
                     ResolveLoadPlanMarkerShape(order.DeliveryType),
                     order.Id,
-                    product.PositionId));
+                    product.PositionId, product.RequiresNoVehicleSpace));
             })
             .ToList();
 
