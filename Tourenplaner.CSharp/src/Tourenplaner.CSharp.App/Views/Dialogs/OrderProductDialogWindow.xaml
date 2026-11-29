@@ -35,7 +35,8 @@
                     </StackPanel>
                     <StackPanel Grid.Column="2">
                         <TextBlock FontWeight="SemiBold" Text="Lieferstatus" />
-                        <ComboBox Margin="0,6,0,0" Height="38"
+                        <ComboBox Margin="0,6,0,0" Height="38" Padding="8,8,2,8"
+                                  ToolTip="{Binding SelectedDeliveryStatus}"
                                   ItemsSource="{Binding DeliveryStatusOptions}"
                                   SelectedItem="{Binding SelectedDeliveryStatus, Mode=TwoWay}" />
                     </StackPanel>

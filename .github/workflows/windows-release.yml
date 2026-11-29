@@ -69,10 +69,8 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $title = "Release $tag"
           $notes = @"
-          - Ladeplan speichern und anschliessend dieselbe Tour ohne falschen Mehrbenutzer-Konflikt weiterbearbeiten
-          - Einrasten an Kanten, Drehen beim Ziehen und Platzierungsschritte rueckgaengig machen
-          - Produkte ohne Ladeplatzbedarf und platzierungsabhaengige Packstueck-Markierung
-          - Lieferstatus neben dem Produktnamen
+          - Schmalerer Pfeilbereich fuer Dropdowns mit der Standardvorlage
+          - Mehr Platz fuer den Lieferstatus und vollstaendiger Status als Tooltip im Produktdialog
           "@
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
