@@ -146,29 +146,38 @@ function runMapPinPopupTests(source) {
   assert(true,'A new map gesture must clear close suppression when the previous click was never delivered');
   assert(dismissed.has('route-a') && closeApi.sticky() === '', 'Closing a selected route card must clear sticky opening and retain manual dismissal');
   assert(underlyingRemoved, 'Closing must also remove an overlapping popup of the same order');
-  const orderHighlightStart = source.indexOf('window.gawelaHighlightMarker = function(orderId) {');
+  const orderHighlightStart = source.indexOf('window.gawelaHighlightMarker = function(orderId, allowFocus = true) {');
   const orderHighlightEnd = source.indexOf('window.gawelaHighlightRouteStop =',orderHighlightStart);
   let orderOpened = false;
+  let orderFocusCount = 0;
   const orderWindow = {};
   new Function('window','dismissedOrderPopupIds','markerMap','map','scalePopupElement','enableOrderPopupInteraction','bringOrderPopupToFront',
     source.slice(orderHighlightStart,orderHighlightEnd))(orderWindow,dismissed,
-      new Map([['route-a',{getLngLat:()=>[8,47],getPopup:()=>({addTo(){orderOpened=true;}})}]]),{easeTo(){}},()=>{},()=>{},()=>{});
+      new Map([['route-a',{getLngLat:()=>[8,47],getPopup:()=>({addTo(){orderOpened=true;}})}]]),{easeTo(){orderFocusCount++;}},()=>{},()=>{},()=>{});
   orderWindow.gawelaHighlightMarker('route-a');
   assert(!orderOpened, 'Host order highlight must respect manual dismissal as well as route highlight');
-  const routeHighlightStart = source.indexOf('window.gawelaHighlightRouteStop = function(orderId) {');
+  const routeHighlightStart = source.indexOf('window.gawelaHighlightRouteStop = function(orderId, allowFocus = true) {');
   const routeHighlightEnd = source.indexOf('window.gawelaSetRouteInfo', routeHighlightStart);
   let opened = 0;
+  let routeFocusCount = 0;
   const routeWindow = {};
   const routePin = {getLngLat:()=>[8,47],getPopup:()=>({addTo(){opened++;},remove(){}})};
   new Function('window','routeMarkerMap','dismissedOrderPopupIds','map','scalePopupElement','enableOrderPopupInteraction','bringOrderPopupToFront','applyRouteStopHighlight',
     'let highlightedRouteStopId="route-a"; let stickyPopupOrderId="";' + source.slice(routeHighlightStart,routeHighlightEnd))(
-      routeWindow,new Map([['route-a',routePin],['route-b',routePin]]),dismissed,{easeTo(){}},()=>{},()=>{},()=>{},()=>{});
+      routeWindow,new Map([['route-a',routePin],['route-b',routePin]]),dismissed,{easeTo(){routeFocusCount++;}},()=>{},()=>{},()=>{},()=>{});
   routeWindow.gawelaHighlightRouteStop('route-a');
   assert(opened===0, 'Repeated host highlight must not reopen a manually closed selected route card');
   routeWindow.gawelaHighlightRouteStop('route-b');
   assert(opened===1, 'Selecting another route pin must still open its card');
   routeWindow.gawelaHighlightRouteStop('route-a');
   assert(opened===2 && !dismissed.has('route-a'), 'Selecting the dismissed route pin again must allow its card');
+  const previousRouteFocusCount = routeFocusCount;
+  routeWindow.gawelaHighlightRouteStop('route-a', false);
+  orderWindow.gawelaHighlightMarker('route-a', false);
+  assert(routeFocusCount === previousRouteFocusCount && orderFocusCount === 0 && orderOpened,
+    'Passive route and order updates must highlight the selection without moving the map');
+  orderWindow.gawelaHighlightMarker('route-a');
+  assert(orderFocusCount === 1, 'Explicit order selection must still move the map');
   let sdkAdds=0, sdkRemoves=0, sdkOpen=false;
   const sdkPopup={isOpen:()=>sdkOpen,addTo(){if(sdkOpen)sdkRemoves++;sdkOpen=true;sdkAdds++;},remove(){sdkOpen=false;sdkRemoves++;}};
   const stableWindow={};

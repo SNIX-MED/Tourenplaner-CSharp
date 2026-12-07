@@ -43,7 +43,7 @@ public partial class LoadPlanWindow : Window
         DataContext = this;
         LoadPlanSurface.LoadingAreas = loadingAreas;
         LoadPlanSurface.ViewChanged += (_, _) => ZoomLevelText.Text = $"{LoadPlanSurface.ZoomPercent:0} %";
-        LoadPackages(savedPackages);
+        LoadPackages(Orders, savedPackages);
         LoadPlanSurface.LoadPlacements(savedPlacements, AllPlacementItems());
     }
 
@@ -246,12 +246,12 @@ public partial class LoadPlanWindow : Window
             package.IsExpanded = !package.IsExpanded;
     }
 
-    private void LoadPackages(IEnumerable<TourLoadPlanPackage>? packages)
+    internal static void LoadPackages(IEnumerable<LoadPlanOrderItem> orders, IEnumerable<TourLoadPlanPackage>? packages)
     {
         foreach (var saved in packages ?? [])
         {
-            var order = Orders.FirstOrDefault(item => string.Equals(item.LoadPlanKey, saved.OrderId, StringComparison.OrdinalIgnoreCase))
-                        ?? Orders.FirstOrDefault(item => string.Equals(item.OrderId, saved.OrderId, StringComparison.OrdinalIgnoreCase));
+            var order = orders.FirstOrDefault(item => string.Equals(item.LoadPlanKey, saved.OrderId, StringComparison.OrdinalIgnoreCase))
+                        ?? orders.FirstOrDefault(item => string.Equals(item.OrderId, saved.OrderId, StringComparison.OrdinalIgnoreCase));
             if (order is null) continue;
             var productIds = saved.ProductIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
             var products = order.Products.Where(product => productIds.Contains(product.Id) &&
@@ -261,7 +261,7 @@ public partial class LoadPlanWindow : Window
         }
     }
 
-    private void AddPackage(LoadPlanOrderItem order, string id, string name, string packageType,
+    private static void AddPackage(LoadPlanOrderItem order, string id, string name, string packageType,
         int widthMm, int depthMm, int heightMm, IReadOnlyList<LoadPlanProductItem> products)
     {
         var members = new ObservableCollection<LoadPlanProductItem>(products);
@@ -290,8 +290,12 @@ public partial class LoadPlanWindow : Window
     }
 
     private IEnumerable<LoadPlanProductItem> AllPlacementItems() =>
-        Orders.SelectMany(order => order.Products.Where(product => !product.IsInPackage)
-            .Concat(order.Packages.Select(package => package.PlacementItem))).Concat(AdditionalMaterials);
+        EnumeratePlacementItems(Orders, AdditionalMaterials);
+
+    internal static IEnumerable<LoadPlanProductItem> EnumeratePlacementItems(
+        IEnumerable<LoadPlanOrderItem> orders, IEnumerable<LoadPlanProductItem> additionalMaterials) =>
+        orders.SelectMany(order => order.Products.Where(product => !product.IsInPackage)
+            .Concat(order.Packages.Select(package => package.PlacementItem))).Concat(additionalMaterials);
 
     private void OnProductPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {

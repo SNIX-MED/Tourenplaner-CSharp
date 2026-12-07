@@ -133,6 +133,24 @@ public sealed partial class KarteSearchDetailsTests
     }
 
     [Fact]
+    public async Task ReopeningSavedTourRestoresTimesWithoutStartingARouteCalculation()
+    {
+        var (orders, tours) = RemoteStores();
+        var vm = CreateViewModel(orders, tours);
+        await vm.RefreshAsync();
+        await vm.FocusTourAsync(42);
+        var times = vm.RouteStops.Select(stop => (stop.EtaText, stop.NextLegDurationText)).ToArray();
+
+        await vm.FocusTourAsync(43);
+        var revision = GetPrivateField<int>(vm, "_routeGeometryRevision");
+        await vm.FocusTourAsync(42);
+
+        Assert.Equal(times, vm.RouteStops.Select(stop => (stop.EtaText, stop.NextLegDurationText)));
+        // Restoring the snapshot invalidates any pending work but must not start a new calculation.
+        Assert.Equal(revision + 1, GetPrivateField<int>(vm, "_routeGeometryRevision"));
+    }
+
+    [Fact]
     public async Task RealSyncEventIsProcessedOnceAndUnrelatedTourKeepsAllDisplayedTimes()
     {
         var (orders, tours) = RemoteStores();

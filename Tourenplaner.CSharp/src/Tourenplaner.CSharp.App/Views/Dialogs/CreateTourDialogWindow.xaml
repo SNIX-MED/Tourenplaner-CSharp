@@ -2,7 +2,6 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Tourenplaner.CSharp.App.Views.Controls"
-        xmlns:resources="clr-namespace:Tourenplaner.CSharp.App.Resources"
         Title="Neue Tour erstellen"
         Width="700"
         Height="820"
@@ -34,8 +33,6 @@
                       CanContentScroll="True">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -84,7 +81,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Margin="0,0,10,0">
                     <TextBlock FontWeight="SemiBold"
-                               Text="{x:Static resources:GermanDateUiText.FieldLabel}"
+                               Text="Datum"
                                TextWrapping="Wrap" />
                     <controls:ModernDatePickerField Margin="0,4,0,0"
                                                     SelectedDateText="{Binding DateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -100,26 +97,32 @@
             </Grid>
 
             <StackPanel Grid.Row="2" Margin="0,10,0,0">
-                <TextBlock FontWeight="SemiBold" Text="Name (optional)" />
+                <TextBlock FontWeight="SemiBold" Text="Name" />
                 <TextBox Margin="0,4,0,0" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
             </StackPanel>
 
-            <StackPanel Grid.Row="3" Margin="0,12,0,0">
-                <TextBlock FontWeight="SemiBold" Text="Fahrzeug *" />
-                <ComboBox Margin="0,4,0,0" ItemsSource="{Binding VehicleOptions}" SelectedItem="{Binding SelectedVehicle}" DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
-            </StackPanel>
+            <Grid Grid.Row="3" Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Fahrzeug *" />
+                    <ComboBox Margin="0,4,0,0" ItemsSource="{Binding VehicleOptions}" SelectedItem="{Binding SelectedVehicle}" DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock FontWeight="SemiBold" Text="Anhänger" />
+                    <ComboBox Margin="0,4,0,0" ItemsSource="{Binding TrailerOptions}" SelectedItem="{Binding SelectedTrailer}" DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
+                </StackPanel>
+            </Grid>
 
             <StackPanel Grid.Row="4" Margin="0,10,0,0">
-                <TextBlock FontWeight="SemiBold" Text="Anhänger" />
-                <ComboBox Margin="0,4,0,0" ItemsSource="{Binding TrailerOptions}" SelectedItem="{Binding SelectedTrailer}" DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
-            </StackPanel>
-
-            <StackPanel Grid.Row="5" Margin="0,10,0,0">
                 <CheckBox Content="Mehrere Fahrzeuge verwenden"
                           IsChecked="{Binding UseSecondaryVehicle, Mode=TwoWay}" />
             </StackPanel>
 
-            <Border Grid.Row="6"
+            <Border Grid.Row="5"
                     Margin="0,8,0,0"
                     Style="{StaticResource SoftCardStyle}"
                     Padding="10"
@@ -138,7 +141,7 @@
                 </StackPanel>
             </Border>
 
-            <Grid Grid.Row="7" Margin="0,12,0,0">
+            <Grid Grid.Row="6" Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -157,7 +160,7 @@
                 </Border>
             </Grid>
 
-            <Border Grid.Row="8" Margin="0,12,0,0" Style="{StaticResource SoftCardStyle}" Padding="10">
+            <Border Grid.Row="7" Margin="0,12,0,0" Style="{StaticResource SoftCardStyle}" Padding="10">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
@@ -250,7 +253,7 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Row="9" Margin="0,8,0,0" Style="{StaticResource SoftCardStyle}" Padding="8"
+            <Border Grid.Row="8" Margin="0,8,0,0" Style="{StaticResource SoftCardStyle}" Padding="8"
                     Visibility="{Binding HasAdditionalMaterialOptions, Converter={StaticResource BoolToVisibilityConverter}}">
                 <StackPanel>
                     <TextBlock FontWeight="SemiBold" Text="Zusätzliches Material" />

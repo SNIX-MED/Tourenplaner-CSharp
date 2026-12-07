@@ -10,6 +10,35 @@ namespace Tourenplaner.CSharp.Tests.Application;
 
 public sealed partial class KarteSearchDetailsTests
 {
+    [Fact]
+    public void TravelTimeUndoAndRedoRestoreTheExactRouteCalculations()
+    {
+        var vm = CreateViewModel();
+        vm.RouteStops.Clear();
+        vm.RouteStops.Add(new RouteStopItem { OrderId = "manual:first", IsManualStop = true, Latitude = 47, Longitude = 8 });
+        vm.RouteStops.Add(new RouteStopItem { OrderId = "manual:second", IsManualStop = true, Latitude = 47.2, Longitude = 8.2 });
+        var stops = vm.RouteStops.ToArray();
+        GeoPoint[] original = [new(47, 8), new(47.2, 8.2)];
+        GeoPoint[] updated = [new(47, 8), new(47.1, 8.15), new(47.2, 8.2)];
+
+        vm.ApplyRouteComputation("original", "TomTom", original, [new OsrmRouteLeg(20, 25)], [], stops, false);
+        var originalEta = stops[1].EtaText;
+        vm.ApplyRouteComputation("updated", "TomTom", updated, [new OsrmRouteLeg(35, 30)], [], stops, true);
+        var updatedEta = stops[1].EtaText;
+        Assert.NotEqual(originalEta, updatedEta);
+        Assert.True(vm.HasUnsavedChanges);
+
+        Assert.True(vm.TryUndoTravelTimeRefresh());
+        Assert.Equal(originalEta, stops[1].EtaText);
+        Assert.Equal(original, vm.RouteGeometryPoints);
+        Assert.False(vm.HasUnsavedChanges);
+
+        Assert.True(vm.TryRedoTravelTimeRefresh());
+        Assert.Equal(updatedEta, stops[1].EtaText);
+        Assert.Equal(updated, vm.RouteGeometryPoints);
+        Assert.True(vm.HasUnsavedChanges);
+    }
+
     private static bool AddManualStop(KarteSectionViewModel vm, RouteStopItem stop) =>
         (bool)typeof(KarteSectionViewModel).GetMethod("AddManualStopToRoute",
             BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(vm,
@@ -228,7 +257,7 @@ public sealed partial class KarteSearchDetailsTests
         Assert.Equal("Beim Empfang melden", manual.EmployeeInfoText);
         Assert.Equal(47.2, manual.Lat);
         Assert.Equal(8.2, manual.Lon ?? manual.Lng);
-        Assert.Empty(new WebfleetTourDispatchService().Validate(loaded,
+        Assert.Empty(new WebfleetTourDispatchService(companyLocation: new GeoPoint(47.66, 9.13)).Validate(loaded,
             new Vehicle { WebfleetObjectUid = "test-vehicle" }));
     }
 }

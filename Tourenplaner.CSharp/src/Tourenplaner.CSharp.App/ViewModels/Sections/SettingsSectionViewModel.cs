@@ -705,6 +705,87 @@ public sealed partial class SettingsSectionViewModel : SectionViewModelBase
         set => SetProperty(ref _mapPinInfoCardShowName, value);
     }
 
+    private MapTopBarPreference _mapTopBar = new();
+    internal MapTopBarPreference MapTopBar
+    {
+        get => _mapTopBar;
+        private set
+        {
+            if (!SetProperty(ref _mapTopBar, value)) return;
+            OnPropertyChanged(nameof(ShowMapTopBarFilter));
+            OnPropertyChanged(nameof(ShowMapTopBarLegend));
+            OnPropertyChanged(nameof(ShowMapTopBarPlannedTours));
+            OnPropertyChanged(nameof(ShowMapTopBarInfoCards));
+            OnPropertyChanged(nameof(ShowMapTopBarWebfleet));
+            OnPropertyChanged(nameof(ShowMapTopBarXmlImport));
+            OnPropertyChanged(nameof(ShowMapTopBarRouteExport));
+            OnPropertyChanged(nameof(ShowMapTopBarUserSelection));
+            OnPropertyChanged(nameof(ShowMapTopBarUndo));
+            OnPropertyChanged(nameof(ShowMapTopBarRedo));
+        }
+    }
+
+    public bool ShowMapTopBarFilter
+    {
+        get => MapTopBar.ShowFilter;
+        set => MapTopBar = MapTopBar with { ShowFilter = value };
+    }
+
+    public bool ShowMapTopBarLegend
+    {
+        get => MapTopBar.ShowLegend;
+        set => MapTopBar = MapTopBar with { ShowLegend = value };
+    }
+
+    public bool ShowMapTopBarPlannedTours
+    {
+        get => MapTopBar.ShowPlannedTours;
+        set => MapTopBar = MapTopBar with { ShowPlannedTours = value };
+    }
+
+    public bool ShowMapTopBarInfoCards
+    {
+        get => MapTopBar.ShowInfoCards;
+        set => MapTopBar = MapTopBar with { ShowInfoCards = value };
+    }
+
+    public bool ShowMapTopBarWebfleet
+    {
+        get => MapTopBar.ShowWebfleet;
+        set => MapTopBar = MapTopBar with { ShowWebfleet = value };
+    }
+
+    public bool ShowMapTopBarXmlImport
+    {
+        get => MapTopBar.ShowXmlImport;
+        set => MapTopBar = MapTopBar with { ShowXmlImport = value };
+    }
+
+    public bool ShowMapTopBarRouteExport
+    {
+        get => MapTopBar.ShowRouteExport;
+        set => MapTopBar = MapTopBar with { ShowRouteExport = value };
+    }
+
+    public bool ShowMapTopBarUserSelection
+    {
+        get => MapTopBar.ShowUserSelection;
+        set => MapTopBar = MapTopBar with { ShowUserSelection = value };
+    }
+
+    public bool ShowMapTopBarUndo
+    {
+        get => MapTopBar.ShowUndo;
+        set => MapTopBar = MapTopBar with { ShowUndo = value };
+    }
+
+    public bool ShowMapTopBarRedo
+    {
+        get => MapTopBar.ShowRedo;
+        set => MapTopBar = MapTopBar with { ShowRedo = value };
+    }
+
+
     public bool MapPinInfoCardShowOrderNumber
     {
         get => _mapPinInfoCardShowOrderNumber;
@@ -1329,6 +1410,7 @@ public sealed partial class SettingsSectionViewModel : SectionViewModelBase
             nameof(MapSearchDimNonMatchingPins) or
             nameof(MapOpenPinInfoCardOnHover) or
             nameof(MapPinInfoCardShowName) or
+            nameof(MapTopBar) or
             nameof(MapPinInfoCardShowOrderNumber) or
             nameof(MapPinInfoCardShowStreet) or
             nameof(MapPinInfoCardShowPostalCodeCity) or
@@ -1855,6 +1937,7 @@ public sealed partial class SettingsSectionViewModel : SectionViewModelBase
         userPreference.MapSearchDimNonMatchingPins = MapSearchDimNonMatchingPins;
         userPreference.MapOpenPinInfoCardOnHover = MapOpenPinInfoCardOnHover;
         userPreference.MapPinInfoCardShowName = MapPinInfoCardShowName;
+        userPreference.MapTopBar = MapTopBar;
         userPreference.MapPinInfoCardShowOrderNumber = MapPinInfoCardShowOrderNumber;
         userPreference.MapPinInfoCardShowStreet = MapPinInfoCardShowStreet;
         userPreference.MapPinInfoCardShowPostalCodeCity = MapPinInfoCardShowPostalCodeCity;
@@ -1961,6 +2044,7 @@ public sealed partial class SettingsSectionViewModel : SectionViewModelBase
         MapSearchDimNonMatchingPins = userPreference.MapSearchDimNonMatchingPins;
         MapOpenPinInfoCardOnHover = userPreference.MapOpenPinInfoCardOnHover;
         MapPinInfoCardShowName = userPreference.MapPinInfoCardShowName;
+        MapTopBar = userPreference.MapTopBar ?? new();
         MapPinInfoCardShowOrderNumber = userPreference.MapPinInfoCardShowOrderNumber;
         MapPinInfoCardShowStreet = userPreference.MapPinInfoCardShowStreet;
         MapPinInfoCardShowPostalCodeCity = userPreference.MapPinInfoCardShowPostalCodeCity;

@@ -359,6 +359,8 @@ public sealed class AdditionalMaterialItem
 
 public sealed class UserAppPreference
 {
+    public bool IsSidebarCollapsed { get; set; } = true;
+    public MapTopBarPreference MapTopBar { get; set; } = new();
     public List<string> SeenXmlImportOrderKeys { get; set; } = new();
     public string AppearanceMode { get; set; } = "Light";
     public string AvisoEmailSubjectTemplate { get; set; } = AppSettings.DefaultAvisoEmailSubjectTemplate;
@@ -410,6 +412,7 @@ public sealed class UserAppPreference
     {
         return new UserAppPreference
         {
+            IsSidebarCollapsed = IsSidebarCollapsed,
             SeenXmlImportOrderKeys = (SeenXmlImportOrderKeys ?? []).Where(key => !string.IsNullOrWhiteSpace(key)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             AppearanceMode = AppearanceMode,
             AvisoEmailSubjectTemplate = AvisoEmailSubjectTemplate,
@@ -426,6 +429,7 @@ public sealed class UserAppPreference
             CalendarLoadWarningPeopleThreshold = CalendarLoadWarningPeopleThreshold,
             CalendarLoadCriticalPeopleThreshold = CalendarLoadCriticalPeopleThreshold,
             MapDetailsPanelExpanded = MapDetailsPanelExpanded,
+            MapTopBar = MapTopBar ?? new(),
             MapAutoOpenDetailsOnPinSelection = MapAutoOpenDetailsOnPinSelection,
             MapSearchDimNonMatchingPins = MapSearchDimNonMatchingPins,
             MapOpenPinInfoCardOnHover = MapOpenPinInfoCardOnHover,

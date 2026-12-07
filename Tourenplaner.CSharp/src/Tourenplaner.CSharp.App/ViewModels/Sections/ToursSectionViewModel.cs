@@ -2958,7 +2958,8 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
                     {
                         OptimisticMinutes = kv.Value.OptimisticMinutes,
                         RealisticMinutes = kv.Value.RealisticMinutes,
-                        PessimisticMinutes = kv.Value.PessimisticMinutes
+                        PessimisticMinutes = kv.Value.PessimisticMinutes,
+                        DistanceKm = kv.Value.DistanceKm
                     }),
                 Stops = orderedStopsOverride
             };
@@ -3704,7 +3705,8 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
                 {
                     OptimisticMinutes = kv.Value.OptimisticMinutes,
                     RealisticMinutes = kv.Value.RealisticMinutes,
-                    PessimisticMinutes = kv.Value.PessimisticMinutes
+                    PessimisticMinutes = kv.Value.PessimisticMinutes,
+                    DistanceKm = kv.Value.DistanceKm
                 }),
             Stops = source.Stops.Select(stop => new TourStopRecord
             {

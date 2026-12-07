@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync(path.join(__dirname, '../src/Tourenplaner.CSharp.App/Views/Sections/MapHtmlDocumentBuilder.cs'), 'utf8');
-const start = source.indexOf('const updateMarkerScreenClusterState =');
+const start = source.indexOf('const applyNewXmlBadge =');
 const end = source.indexOf('const zoomToScreenCluster =', start);
 assert(start >= 0 && end > start);
 const update = new Function('document', source.slice(start, end) + '; return updateMarkerScreenClusterState;')({

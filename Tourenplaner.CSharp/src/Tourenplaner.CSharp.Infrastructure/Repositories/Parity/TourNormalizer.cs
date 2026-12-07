@@ -84,7 +84,8 @@ internal static class TourNormalizer
                 {
                     OptimisticMinutes = Math.Max(0, x.Value?.OptimisticMinutes ?? 0),
                     RealisticMinutes = Math.Max(0, x.Value?.RealisticMinutes ?? x.Value?.OptimisticMinutes ?? 0),
-                    PessimisticMinutes = Math.Max(0, x.Value?.PessimisticMinutes ?? x.Value?.RealisticMinutes ?? x.Value?.OptimisticMinutes ?? 0)
+                    PessimisticMinutes = Math.Max(0, x.Value?.PessimisticMinutes ?? x.Value?.RealisticMinutes ?? x.Value?.OptimisticMinutes ?? 0),
+                    DistanceKm = x.Value?.DistanceKm
                 });
         source.RouteGeometryPoints = (source.RouteGeometryPoints ?? [])
             .Where(point => point.Latitude is >= -90 and <= 90 && point.Longitude is >= -180 and <= 180)

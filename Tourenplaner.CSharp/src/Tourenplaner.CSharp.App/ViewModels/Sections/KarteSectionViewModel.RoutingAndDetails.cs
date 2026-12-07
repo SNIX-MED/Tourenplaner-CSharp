@@ -626,6 +626,7 @@ public sealed partial class KarteSectionViewModel
         _additionalMaterialGroups = (settings.AdditionalMaterialGroups ?? []).ToList();
         var currentUserName = ResolveCurrentSettingsUserName(settings);
         var userPreference = settings.ResolveUserPreference(currentUserName);
+        MapTopBar = userPreference.MapTopBar ?? new();
         LoadNewXmlOrderPreference(currentUserName, userPreference);
         _vehicleData = await vehiclesTask;
         _avisoEmailSubjectTemplate = string.IsNullOrWhiteSpace(userPreference.AvisoEmailSubjectTemplate)
@@ -3572,7 +3573,8 @@ public sealed partial class KarteSectionViewModel
                     {
                         OptimisticMinutes = Math.Max(0, x.Value?.OptimisticMinutes ?? 0),
                         RealisticMinutes = Math.Max(0, x.Value?.RealisticMinutes ?? 0),
-                        PessimisticMinutes = Math.Max(0, x.Value?.PessimisticMinutes ?? 0)
+                        PessimisticMinutes = Math.Max(0, x.Value?.PessimisticMinutes ?? 0),
+                        DistanceKm = x.Value?.DistanceKm
                     },
                     StringComparer.OrdinalIgnoreCase),
             RouteGeometrySignature = source.RouteGeometrySignature,
@@ -3681,23 +3683,17 @@ public sealed partial class KarteSectionViewModel
         {
             RouteName = string.IsNullOrWhiteSpace(tour.Name) ? $"Tour {tour.Id}" : NormalizeUiText(tour.Name);
             RouteDate = (tour.Date ?? string.Empty).Trim();
-            var startTime = (tour.StartTime ?? string.Empty).Trim();
-            if (TimeOnly.TryParseExact(startTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTime))
-            {
-                RouteStartHour = parsedTime.Hour.ToString("00", CultureInfo.InvariantCulture);
-                RouteStartMinute = parsedTime.Minute.ToString("00", CultureInfo.InvariantCulture);
-            }
+            (RouteStartHour, RouteStartMinute) = ParseStartTimePartsOrDefault(tour.StartTime);
         }
         finally
         {
             _suppressRouteChangeTracking = false;
         }
 
-        ApplyTourStopsToRoute(tour, recalculateRoute);
+        ApplyTourStopsToRoute(tour, requestRouteRebuild: false);
         if (recalculateRoute)
         {
             ShowSavedTourGeometryImmediately(tour);
-            RequestRouteGeometryRebuild(calculateImmediately: true);
         }
         SetRouteChanged(false);
         ClearDraftRouteStopRemovalUndoHistory();
@@ -3751,6 +3747,7 @@ public sealed partial class KarteSectionViewModel
 
     private void ReleaseLoadedTourLeases()
     {
+        ClearTravelTimeHistory();
         foreach (var lease in _loadedTourOrderLeases.Values) lease.Dispose();
         _loadedTourOrderLeases.Clear();
         _loadedTourLease?.Dispose();
@@ -4266,7 +4263,8 @@ public sealed partial class KarteSectionViewModel
             {
                 OptimisticMinutes = leg.OptimisticDurationMinutes,
                 RealisticMinutes = leg.RealisticDurationMinutes,
-                PessimisticMinutes = leg.PessimisticDurationMinutes
+                PessimisticMinutes = leg.PessimisticDurationMinutes,
+                DistanceKm = leg.DistanceKm
             };
         }
     }
@@ -5140,18 +5138,19 @@ public sealed partial class KarteSectionViewModel
         var summarySecondaryTrailerId = _currentRouteSecondaryTrailerId;
 
         var hasRouteStops = RouteStops.Any(IsOrderStop);
-        if (!hasRouteStops && _activeTourId <= 0 && _selectedTourOverviewId > 0)
+        var selectedOverviewTour = !hasRouteStops && _activeTourId <= 0 && _selectedTourOverviewId > 0
+            ? _savedTours.FirstOrDefault(tour => tour.Id == _selectedTourOverviewId)
+            : null;
+        OverviewLoadPlanPreview = selectedOverviewTour is null
+            ? null
+            : BuildLoadPlanPreview(selectedOverviewTour, useSavedStops: true);
+        if (selectedOverviewTour is not null)
         {
-            var selectedOverviewTour = _savedTours.FirstOrDefault(x => x.Id == _selectedTourOverviewId);
-            if (selectedOverviewTour is not null)
-            {
-                summaryVehicleId = (selectedOverviewTour.VehicleId ?? string.Empty).Trim();
-                summaryTrailerId = (selectedOverviewTour.TrailerId ?? string.Empty).Trim();
-                summarySecondaryVehicleId = (selectedOverviewTour.SecondaryVehicleId ?? string.Empty).Trim();
-                summarySecondaryTrailerId = (selectedOverviewTour.SecondaryTrailerId ?? string.Empty).Trim();
-
-                totalWeightKg = ResolveSavedTourTotalWeightKg(selectedOverviewTour);
-            }
+            summaryVehicleId = (selectedOverviewTour.VehicleId ?? string.Empty).Trim();
+            summaryTrailerId = (selectedOverviewTour.TrailerId ?? string.Empty).Trim();
+            summarySecondaryVehicleId = (selectedOverviewTour.SecondaryVehicleId ?? string.Empty).Trim();
+            summarySecondaryTrailerId = (selectedOverviewTour.SecondaryTrailerId ?? string.Empty).Trim();
+            totalWeightKg = ResolveSavedTourTotalWeightKg(selectedOverviewTour);
         }
 
         RouteTotalWeightText = $"Totalgewicht: {totalWeightKg} kg";
@@ -5204,7 +5203,8 @@ public sealed partial class KarteSectionViewModel
                 _vehicleData.Vehicles.FirstOrDefault(vehicle => string.Equals(vehicle.Id, summaryVehicleId, StringComparison.OrdinalIgnoreCase))?.Name ?? summaryVehicleId,
             TrailerName = string.IsNullOrWhiteSpace(summaryTrailerId) ? string.Empty :
                 _vehicleData.Trailers.FirstOrDefault(trailer => string.Equals(trailer.Id, summaryTrailerId, StringComparison.OrdinalIgnoreCase))?.Name ?? summaryTrailerId,
-            VehicleCombinationLines = BuildVehicleCombinationLines(assignments)
+            VehicleCombinationLines = BuildVehicleCombinationLines(assignments),
+            LoadPlanPreview = BuildLoadPlanPreview(loadedTour)
         };
         RouteVisualRevision++;
     }
@@ -5221,6 +5221,37 @@ public sealed partial class KarteSectionViewModel
         _routeLegs.Clear();
         _routeTrafficSegments.Clear();
         _timedStops.Clear();
+        var stops = tour.Stops.OrderBy(stop => stop.Order).ToList();
+        var routedStops = RouteStops.Where(stop => !IsPauseStop(stop) && HasValidCoordinate(stop)).ToList();
+        var legs = new List<OsrmRouteLeg>();
+        for (var i = 1; i < routedStops.Count; i++)
+        {
+            var index = stops.FindIndex(stop => MatchesScheduleStop(routedStops[i], stop));
+            if (index < 1) break;
+
+            var key = stops[index - 1].Id + "|" + stops[index].Id;
+            var from = routedStops[i - 1];
+            var to = routedStops[i];
+            var distance = ComputeDistanceKm(new GeoPoint(from.Latitude, from.Longitude), new GeoPoint(to.Latitude, to.Longitude));
+            if (tour.TravelTimeProfileCache?.TryGetValue(key, out var profile) == true)
+            {
+                legs.Add(new OsrmRouteLeg(new RouteLegTravelTimeProfile(
+                    profile.OptimisticMinutes, profile.RealisticMinutes, profile.PessimisticMinutes), profile.DistanceKm ?? distance));
+            }
+            else if (tour.TravelTimeCache?.TryGetValue(key, out var minutes) == true)
+            {
+                legs.Add(new OsrmRouteLeg(minutes, distance));
+            }
+            else
+            {
+                break;
+            }
+        }
+        if (legs.Count == routedStops.Count - 1)
+        {
+            _routeLegs.AddRange(legs);
+            _timedStops.AddRange(routedStops);
+        }
         OnPropertyChanged(nameof(RouteGeometryPoints));
     }
 
@@ -5765,6 +5796,7 @@ public sealed partial class KarteSectionViewModel
 
     private void RaiseCommandStates()
     {
+        RaiseCanExecuteChangedIfSupported(RecalculateScheduleCommand);
         RaiseCanExecuteChangedIfSupported(AddToRouteCommand);
         RaiseCanExecuteChangedIfSupported(CenterSelectedOrderCommand);
         RaiseCanExecuteChangedIfSupported(AddToNewTourCommand);
@@ -5867,6 +5899,39 @@ public sealed partial class KarteSectionViewModel
         BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId)
             .SelectMany((assignment, index) => BuildLoadPlanAreas(assignment.VehicleId, assignment.TrailerId, index + 1))
             .ToList();
+
+    private LoadPlanPreview? _overviewLoadPlanPreview;
+    public LoadPlanPreview? OverviewLoadPlanPreview
+    {
+        get => _overviewLoadPlanPreview;
+        private set => SetProperty(ref _overviewLoadPlanPreview, value);
+    }
+
+    private LoadPlanPreview BuildLoadPlanPreview(TourRecord tour, bool useSavedStops = false)
+    {
+        var orders = useSavedStops
+            ? tour.Stops.Where(stop => !IsCompanyTourStop(stop) && !IsPauseTourStop(stop))
+                .OrderBy(stop => stop.Order)
+                .Select((stop, index) => BuildLoadPlanOrder(new RouteStopItem
+                {
+                    OrderId = ExtractTourStopOrderId(stop),
+                    DeliveryId = stop.DeliveryId ?? string.Empty,
+                    Customer = stop.Name,
+                    Address = stop.Address
+                }, BuildLoadPlanStopLetter(index)))
+                .OfType<LoadPlanOrderItem>().ToList()
+            : BuildCurrentLoadPlanOrders();
+        var packages = BuildEffectiveLoadPlanPackages(tour, orders);
+        LoadPlanWindow.LoadPackages(orders, packages);
+        var preview = LoadPlanPreviewDrawing.Create(
+            BuildCurrentLoadPlanAreas(tour),
+            LoadPlanWindow.EnumeratePlacementItems(orders, BuildLoadPlanAdditionalMaterials(tour)),
+            GetCurrentLoadPlanPlacements(tour, packages));
+        return (tour.AdditionalMaterials ?? []).Any(group => group.RequiresLoadingSpace &&
+            (ResolveAdditionalMaterialGroupWidth(group) <= 0 || ResolveAdditionalMaterialGroupDepth(group) <= 0))
+            ? preview with { IsIncomplete = true }
+            : preview;
+    }
 
     private List<TourLoadPlanPackage> BuildEffectiveLoadPlanPackages(TourRecord tour, IReadOnlyList<LoadPlanOrderItem> orders)
     {
@@ -6025,6 +6090,7 @@ public sealed partial class KarteSectionViewModel
 
             var localIndex = _savedTours.FindIndex(candidate => candidate.Id == current.Id);
             if (localIndex >= 0) _savedTours[localIndex] = current;
+            UpdateRouteSummary();
             OnPropertyChanged(nameof(CurrentLoadPlanNeedsReview));
             _dataSyncService.PublishTours(_instanceId, current.Id.ToString(CultureInfo.InvariantCulture),
                 current.Id.ToString(CultureInfo.InvariantCulture));
@@ -6546,11 +6612,16 @@ public sealed partial class KarteSectionViewModel
             return;
         }
 
+        ClearTravelTimeHistory();
         SetRouteChanged(true);
+        // Older saved tours can have a timetable without reusable leg profiles.
+        if (IsLoadedTourEditing && !IsRouteCalculating && _routeLegs.Count == 0 && HasRebuildableCurrentRoute())
+            RequestRouteGeometryRebuild();
     }
 
-    private void SetRouteChanged(bool value)
+    private void SetRouteChanged(bool value, bool preserveTravelTimeHistory = false)
     {
+        if (!value && !preserveTravelTimeHistory) ClearTravelTimeHistory();
         if (_hasUnsavedRouteChanges == value)
         {
             return;
@@ -8752,6 +8823,7 @@ public sealed partial class KarteSectionViewModel
 
     private void RequestRouteGeometryRebuild(bool calculateImmediately = false)
     {
+        ClearTravelTimeHistory();
         _routeRebuildDebounceCts?.Cancel();
         _routeRebuildDebounceCts?.Dispose();
         _routeRebuildDebounceCts = new CancellationTokenSource();
@@ -8793,7 +8865,8 @@ public sealed partial class KarteSectionViewModel
     private async Task RebuildRouteGeometryAsync(
         CancellationToken cancellationToken = default,
         long requestStartedTimestamp = 0,
-        int configuredDebounceMs = 0)
+        int configuredDebounceMs = 0,
+        bool refreshTravelTimes = false)
     {
         if (requestStartedTimestamp == 0)
         {
@@ -8803,6 +8876,7 @@ public sealed partial class KarteSectionViewModel
         Interlocked.Increment(ref _routeGeometryInFlightCount);
         IsRouteCalculating = true;
         var revision = Interlocked.Increment(ref _routeGeometryRevision);
+        var editLease = _loadedTourLease;
         try
         {
             var providerStopwatch = Stopwatch.StartNew();
@@ -8832,8 +8906,8 @@ public sealed partial class KarteSectionViewModel
                 }
                 else
                 {
-                    var loadedFromPersistentCache = TryLoadRouteComputationCache(routeSignature, trafficDeparture, out var cachedGeometry, out var cachedLegs, out var cachedTrafficSegments, out var cachedSource);
-                    if (loadedFromPersistentCache)
+                    if (!refreshTravelTimes && TryLoadRouteComputationCache(routeSignature, trafficDeparture,
+                            out var cachedGeometry, out var cachedLegs, out var cachedTrafficSegments, out var cachedSource))
                     {
                         geometry = cachedGeometry;
                         legs = cachedLegs;
@@ -8844,7 +8918,7 @@ public sealed partial class KarteSectionViewModel
                     }
                     else
                     {
-                        var needsRemoteRefresh = !string.Equals(routeSignature, _lastRouteSignature, StringComparison.Ordinal) ||
+                        var needsRemoteRefresh = refreshTravelTimes || !string.Equals(routeSignature, _lastRouteSignature, StringComparison.Ordinal) ||
                                                  DateTime.UtcNow - _lastRouteProviderCallUtc >= TimeSpan.FromSeconds(Math.Max(15, _tomTomTrafficRefreshSeconds)) ||
                                                  _routeTrafficSegments.Count == 0;
 
@@ -8866,8 +8940,12 @@ public sealed partial class KarteSectionViewModel
                                 routingSource = "TomTom keine Route (Schaetzung)";
                             }
 
-                            _lastRouteProviderCallUtc = DateTime.UtcNow;
-                            _lastRouteSignature = routeSignature;
+                            if (!cancellationToken.IsCancellationRequested && revision == _routeGeometryRevision &&
+                                (!refreshTravelTimes || routingSource == "TomTom"))
+                            {
+                                _lastRouteProviderCallUtc = DateTime.UtcNow;
+                                _lastRouteSignature = routeSignature;
+                            }
                         }
                         else
                         {
@@ -8880,7 +8958,7 @@ public sealed partial class KarteSectionViewModel
                     }
                 }
 
-                if (geometry.Count < 2 || legs.Count != waypoints.Count - 1)
+                if (!refreshTravelTimes && (geometry.Count < 2 || legs.Count != waypoints.Count - 1))
                 {
                     geometry = Array.Empty<GeoPoint>();
                     legs = BuildEstimatedLegs(waypoints);
@@ -8895,6 +8973,7 @@ public sealed partial class KarteSectionViewModel
                 }
 
                 if (!cancellationToken.IsCancellationRequested && revision == _routeGeometryRevision &&
+                    (!refreshTravelTimes || ReferenceEquals(editLease, _loadedTourLease)) &&
                     geometry.Count >= 2 && legs.Count == waypoints.Count - 1 && routingSource == "TomTom")
                 {
                     SaveRouteComputationCache(routeSignature, geometry, legs, trafficSegments, routingSource);
@@ -8906,30 +8985,25 @@ public sealed partial class KarteSectionViewModel
             }
             providerStopwatch.Stop();
 
-            if (cancellationToken.IsCancellationRequested || revision != _routeGeometryRevision)
+            if (cancellationToken.IsCancellationRequested || revision != _routeGeometryRevision ||
+                (refreshTravelTimes && !ReferenceEquals(editLease, _loadedTourLease)))
             {
                 return;
             }
 
+            if (refreshTravelTimes && routingSource != "TomTom")
+            {
+                StatusText = "Fahrzeiten konnten nicht aktualisiert werden. Die bisherigen Zeiten bleiben erhalten.";
+                return;
+            }
+
             var applyStopwatch = Stopwatch.StartNew();
-            _routeGeometryPoints.Clear();
-            _lastSuccessfulRouteSignature = geometry.Count >= 2 ? routeSignature : string.Empty;
-            _routeGeometryPoints.AddRange(geometry);
-            _routeLegs.Clear();
-            _routeLegs.AddRange(legs);
-            _routeTrafficSegments.Clear();
-            _routeTrafficSegments.AddRange(trafficSegments);
-            _timedStops.Clear();
-            _timedStops.AddRange(validStops);
-            var routeVehicle = ResolvePrimaryAssignedVehicle();
-            OnPropertyChanged(nameof(RouteGeometryPoints));
-            RefreshDriveTimesFromCurrentRoute();
+            ApplyRouteComputation(routeSignature, routingSource, geometry, legs, trafficSegments, validStops, refreshTravelTimes);
             applyStopwatch.Stop();
 
             var totalMs = (int)Math.Round(Stopwatch.GetElapsedTime(requestStartedTimestamp).TotalMilliseconds);
             var providerMs = (int)Math.Round(providerStopwatch.Elapsed.TotalMilliseconds);
             var applyMs = (int)Math.Round(applyStopwatch.Elapsed.TotalMilliseconds);
-            RoutingProviderStatusText = $"Routing: {routingSource}";
             Debug.WriteLine(
                 $"Route calculation [{routingSource}]: total={totalMs}ms, debounce={configuredDebounceMs}ms, provider/cache={providerMs}ms, apply={applyMs}ms, waypoints={waypoints.Count}");
         }
@@ -9158,20 +9232,21 @@ public sealed partial class KarteSectionViewModel
         }
     }
 
+    private bool CanRefreshTravelTimes() =>
+        !IsRouteCalculating && HasRebuildableCurrentRoute() &&
+        RouteStops.Count(stop => !IsPauseStop(stop) && HasValidCoordinate(stop)) >= 2;
+
     private async Task RecalculateScheduleAsync()
     {
+        var tourId = LoadedTourId;
+        if (!CanRefreshTravelTimes()) return;
         if (IsLoadedTourReadOnly) await StartSelectedTourEditingAsync();
-        if (!CanModifyCurrentRoute()) return;
-        if (IsRouteCalculating || _routeLegs.Count != RouteStops.Count(x => !IsPauseStop(x) && HasValidCoordinate(x)) - 1)
-        {
-            StatusText = "Die Fahrzeiten werden noch geladen. Bitte danach den Zeitplan neu berechnen.";
-            return;
-        }
-        RefreshDriveTimesFromCurrentRoute();
-        _hasUnsavedRouteChanges = true;
-        RaiseCommandStates();
-        if (!RouteStops.Any(x => !string.IsNullOrWhiteSpace(x.ScheduleConflictText)))
-            StatusText = "Zeitplan als Vorschau neu berechnet. Bitte Zeitfenster prüfen und die Tour speichern.";
+        if (LoadedTourId != tourId || !CanModifyCurrentRoute() || !CanRefreshTravelTimes()) return;
+
+        _routeRebuildDebounceCts?.Cancel();
+        _routeRebuildDebounceCts?.Dispose();
+        _routeRebuildDebounceCts = new CancellationTokenSource();
+        await RebuildRouteGeometryAsync(_routeRebuildDebounceCts.Token, refreshTravelTimes: true);
     }
 
     private bool EnsureCurrentRouteTimingReady()
@@ -10973,7 +11048,7 @@ public sealed class SavedTourOverviewItem : ObservableObject
         StatusGlyph = statusGlyph;
         EmployeeNames = string.IsNullOrWhiteSpace(employeeNames) ? "Nicht zugewiesen" : employeeNames;
         TotalWeightText = $"{totalWeightKg:0.##} kg";
-        LoadCapacityText = $"{Math.Max(0, loadCapacityKg)} kg";
+        LoadWeightSummaryText = loadCapacityKg > 0 ? $"{totalWeightKg:0.##} / {loadCapacityKg} kg" : TotalWeightText;
     }
 
     public int TourId { get; }
@@ -10988,7 +11063,8 @@ public sealed class SavedTourOverviewItem : ObservableObject
     public string StatusGlyph { get; }
     public string EmployeeNames { get; }
     public string TotalWeightText { get; }
-    public string LoadCapacityText { get; }
+    public string LoadWeightSummaryText { get; }
+    public LoadPlanPreview? LoadPlanPreview { get; init; }
 }
 
 internal sealed class RouteComputationCacheEntry

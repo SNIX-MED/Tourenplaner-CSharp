@@ -283,7 +283,7 @@ public sealed class WebfleetTourDispatchServiceTests
     }
 
     [Fact]
-    public void Validate_IgnoresCompanyEndStopWithoutOrderNumber()
+    public void Validate_CompanyEndDoesNotRequireAnOrderNumber()
     {
         var tour = new TourRecord
         {
@@ -302,7 +302,7 @@ public sealed class WebfleetTourDispatchServiceTests
     }
 
     [Fact]
-    public void Validate_IgnoresCanonicalCompanyStartAndEnd()
+    public void Validate_AcceptsCanonicalCompanyEndAndSkipsCompanyStart()
     {
         var tour = new TourRecord
         {
@@ -321,18 +321,21 @@ public sealed class WebfleetTourDispatchServiceTests
     }
 
     [Fact]
-    public void IsDispatchableStop_ExcludesBothCompanyStops()
+    public void DispatchStops_PutsCompanyEndLastWithTheConfiguredNameAndAddress()
     {
-        var method = typeof(WebfleetTourDispatchService).GetMethod("IsDispatchableStop", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(method);
-
-        var start = Assert.IsType<bool>(method.Invoke(null, [new TourStopRecord { Id = TourStopIdentity.CompanyStartStopId }]));
-        var end = Assert.IsType<bool>(method.Invoke(null, [new TourStopRecord { Id = TourStopIdentity.CompanyEndStopId }]));
-        var customer = Assert.IsType<bool>(method.Invoke(null, [new TourStopRecord { Id = "order-1", Auftragsnummer = "221949" }]));
-
-        Assert.False(start);
-        Assert.False(end);
-        Assert.True(customer);
+        var start = new TourStopRecord { Id = TourStopIdentity.CompanyStartStopId };
+        var end = new TourStopRecord { Id = TourStopIdentity.CompanyEndStopId, Order = 2, Lat = 47.66, Lng = 9.13 };
+        var pause = new TourStopRecord { StopKind = "pause", Order = 3 };
+        var customer = new TourStopRecord { Id = "order-1", Auftragsnummer = "221949", Order = 4 };
+        var tour = new TourRecord { Stops = [start, end, pause, customer] };
+        var stops = (IReadOnlyList<TourStopRecord>)typeof(WebfleetTourDispatchService)
+            .GetMethod("GetDispatchStops", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [tour])!;
+        Assert.Equal(new[] { customer, end }, stops);
+        var text = typeof(WebfleetTourDispatchService)
+            .GetMethod("BuildOrderText", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [tour, end, 2]);
+        Assert.Equal("Gawela GmbH", text);
+        Assert.Equal(("Konstanzerstrasse 14", "8274", "Tägerwilen", 47.66, 9.13),
+            new WebfleetTourDispatchService(Array.Empty<Order>()).ResolveDestination(end));
     }
 
     [Fact]

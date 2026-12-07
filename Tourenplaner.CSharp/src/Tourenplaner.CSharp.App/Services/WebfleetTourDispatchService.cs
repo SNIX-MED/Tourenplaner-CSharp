@@ -12,15 +12,25 @@ public sealed record WebfleetTourSyncResult(int CreateCount, int UpdateCount, in
 public sealed class WebfleetTourDispatchService
 {
     private readonly IReadOnlyDictionary<string, Order>? _orders;
+    private readonly GeoPoint? _companyLocation;
 
-    public WebfleetTourDispatchService(IEnumerable<Order>? orders = null)
+    public WebfleetTourDispatchService(IEnumerable<Order>? orders = null, GeoPoint? companyLocation = null)
     {
+        _companyLocation = companyLocation;
         _orders = orders?.Where(order => !string.IsNullOrWhiteSpace(order.Id))
             .ToDictionary(order => order.Id.Trim(), StringComparer.OrdinalIgnoreCase);
     }
 
     public (string Street, string PostalCode, string City, double Latitude, double Longitude) ResolveDestination(TourStopRecord stop)
     {
+        if (IsCompanyEndStop(stop))
+        {
+            var latitude = stop.Lat;
+            var longitude = stop.Lon ?? stop.Lng;
+            if (!latitude.HasValue || !longitude.HasValue)
+                (latitude, longitude) = (_companyLocation?.Latitude, _companyLocation?.Longitude);
+            return ("Konstanzerstrasse 14", "8274", "Tägerwilen", latitude ?? double.NaN, longitude ?? double.NaN);
+        }
         if (IsManualStop(stop) || _orders is null)
             return (stop.Address, string.Empty, string.Empty, stop.Lat ?? double.NaN, stop.Lon ?? stop.Lng ?? double.NaN);
         if (!_orders.TryGetValue((stop.Auftragsnummer ?? string.Empty).Trim(), out var order))
@@ -57,7 +67,7 @@ public sealed class WebfleetTourDispatchService
                     errors.Add($"Stopp {stop.Order}: Ungültige Koordinaten.");
             }
             catch (InvalidOperationException ex) { errors.Add(ex.Message); }
-            if (!IsManualStop(stop) && string.IsNullOrWhiteSpace(stop.Auftragsnummer)) errors.Add($"Stopp {stop.Order}: Auftragsnummer fehlt.");
+            if (RequiresCustomerOrder(stop) && string.IsNullOrWhiteSpace(stop.Auftragsnummer)) errors.Add($"Stopp {stop.Order}: Auftragsnummer fehlt.");
         }
         return errors;
     }
@@ -68,7 +78,7 @@ public sealed class WebfleetTourDispatchService
         if (errors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
         var dispatch = tour.WebfleetDispatch ??= new WebfleetDispatchRecord();
         EnsureSameObject(dispatch, vehicle);
-        var stopsToDispatch = tour.Stops.Where(IsDispatchableStop).OrderBy(x => x.Order).ToList();
+        var stopsToDispatch = GetDispatchStops(tour);
         var plan = await BuildSynchronizationPlanAsync(tour, vehicle, settings, client, dispatch, stopsToDispatch, cancellationToken);
         return plan.Result;
     }
@@ -79,7 +89,7 @@ public sealed class WebfleetTourDispatchService
         if (errors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
         var dispatch = tour.WebfleetDispatch ??= new WebfleetDispatchRecord();
         EnsureSameObject(dispatch, vehicle);
-        var stopsToDispatch = tour.Stops.Where(IsDispatchableStop).OrderBy(x => x.Order).ToList();
+        var stopsToDispatch = GetDispatchStops(tour);
         var plan = await BuildSynchronizationPlanAsync(tour, vehicle, settings, client, dispatch, stopsToDispatch, cancellationToken);
         dispatch.ObjectUid = vehicle.WebfleetObjectUid;
         dispatch.ObjectName = vehicle.Name;
@@ -137,11 +147,12 @@ public sealed class WebfleetTourDispatchService
         IReadOnlyList<TourStopRecord> stops,
         CancellationToken cancellationToken)
     {
-        if (_orders is null && stops.Any(stop => !IsManualStop(stop)))
+        if (_orders is null && stops.Any(RequiresCustomerOrder))
             throw new InvalidOperationException("WEBFLEET-Versand benötigt aktuelle Auftragsdaten zur Prüfung der Lieferadressen.");
         var items = stops.Select((stop, dispatchPosition) =>
         {
-            var sourceOrder = IsManualStop(stop) ? "MANUELL" : stop.Auftragsnummer ?? string.Empty;
+            var sourceOrder = IsCompanyEndStop(stop) ? "ZIEL" :
+                IsManualStop(stop) ? "MANUELL" : stop.Auftragsnummer ?? string.Empty;
             var orderId = BuildOrderId(tour.Id, dispatchPosition + 1, sourceOrder);
             var arrivalWindow = BuildWebfleetArrivalWindow(tour, stop);
             var destination = ResolveDestination(stop);
@@ -181,7 +192,8 @@ public sealed class WebfleetTourDispatchService
                 ? TourStopIdentity.CompanyStartOrderNumber
                 : TourStopIdentity.CompanyEndOrderNumber;
             var legacyCompanyOrderId = BuildLegacyPaddedOrderId(tour.Id, companyStop.Order, companyStop.Auftragsnummer ?? companyOrderNumber);
-            if (await client.GetOrderAsync(settings, legacyCompanyOrderId, cancellationToken) is not null)
+            if (!desiredOrderIds.Contains(legacyCompanyOrderId) &&
+                await client.GetOrderAsync(settings, legacyCompanyOrderId, cancellationToken) is not null)
             {
                 orderIdsToDelete.Add(legacyCompanyOrderId);
             }
@@ -271,10 +283,17 @@ public sealed class WebfleetTourDispatchService
         var prefix = $"T{tourId:D5}-{stopOrder:D3}";
         return $"{prefix}-{sourceOrder}".Length <= 20 ? $"{prefix}-{sourceOrder}" : prefix;
     }
-    private static string BuildOrderText(TourRecord tour, TourStopRecord stop, int dispatchPosition) => $"{tour.Name} · Stopp {dispatchPosition}: {stop.Name}";
+    private static string BuildOrderText(TourRecord tour, TourStopRecord stop, int dispatchPosition) =>
+        IsCompanyEndStop(stop) ? "Gawela GmbH" : $"{tour.Name} · Stopp {dispatchPosition}: {stop.Name}";
+
+    private static IReadOnlyList<TourStopRecord> GetDispatchStops(TourRecord tour) =>
+        tour.Stops.Where(IsDispatchableStop).OrderBy(IsCompanyEndStop).ThenBy(stop => stop.Order).ToList();
+
+    private static bool RequiresCustomerOrder(TourStopRecord stop) =>
+        !IsCompanyEndStop(stop) && !IsManualStop(stop);
+
     private static bool IsDispatchableStop(TourStopRecord stop) =>
         !IsCompanyStartStop(stop) &&
-        !IsCompanyEndStop(stop) &&
         !string.Equals(stop.StopKind, "pause", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsManualStop(TourStopRecord stop) =>

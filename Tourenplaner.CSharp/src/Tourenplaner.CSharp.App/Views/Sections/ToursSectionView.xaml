@@ -9,25 +9,6 @@
              d:DesignWidth="1450">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
-        <Style x:Key="RouteOverviewHeaderButtonStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-            <Setter Property="Width" Value="34" />
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-        <Style x:Key="RouteOverviewHeaderGlyphStyle" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
-            <Setter Property="FontSize" Value="16" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
-            <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
-            <Setter Property="TextOptions.TextHintingMode" Value="Animated" />
-            <Setter Property="SnapsToDevicePixels" Value="True" />
-        </Style>
         <Style x:Key="MultiLineGridTextStyle" TargetType="TextBlock">
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
@@ -322,47 +303,12 @@
                     BorderThickness="0">
                 <Grid>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border Grid.Row="0" Margin="0,0,0,10" Padding="10" Style="{StaticResource FlatCardStyle}">
-                        <Border.ContextMenu>
-                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
-                                         Style="{StaticResource QuickActionsContextMenuStyle}">
-                                <MenuItem Header="Kalenderansicht" Style="{StaticResource QuickActionsMenuItemStyle}" Command="{Binding ToggleLayoutCommand}" />
-                                <Separator />
-                                <MenuItem Header="Heute" Style="{StaticResource QuickActionsMenuItemStyle}" Command="{Binding FilterTodayCommand}" />
-                                <MenuItem Header="Morgen" Style="{StaticResource QuickActionsMenuItemStyle}" Command="{Binding FilterTomorrowCommand}" />
-                                <MenuItem Header="Diese Woche" Style="{StaticResource QuickActionsMenuItemStyle}" Command="{Binding FilterThisWeekCommand}" />
-                                <MenuItem Header="Nur Warnungen" Style="{StaticResource QuickActionsMenuItemStyle}" Command="{Binding ToggleWarningsFilterCommand}" />
-                            </ContextMenu>
-                        </Border.ContextMenu>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Margin="2,0,0,0" VerticalAlignment="Center" FontSize="19" FontWeight="SemiBold" Text="Routenübersicht" />
-                            <Button Grid.Column="1" Margin="8,0,0,0"
-                                    ToolTip="Tour löschen" Style="{StaticResource RouteOverviewHeaderButtonStyle}" Command="{Binding DeleteTourCommand}">
-                                <TextBlock Style="{StaticResource RouteOverviewHeaderGlyphStyle}" Text="&#xE74D;" />
-                            </Button>
-                            <Button Grid.Column="2" Margin="8,0,0,0"
-                                    ToolTip="Tour auf Karte anzeigen" Style="{StaticResource RouteOverviewHeaderButtonStyle}" Command="{Binding OpenTourOnMapCommand}">
-                                <TextBlock Style="{StaticResource RouteOverviewHeaderGlyphStyle}" FontWeight="Normal" Text="&#xE7B3;" />
-                            </Button>
-                            <Button Grid.Column="3" Margin="8,0,0,0"
-                                    ToolTip="Tour bearbeiten" Style="{StaticResource RouteOverviewHeaderButtonStyle}" Command="{Binding EditTourOnMapCommand}">
-                                <TextBlock Style="{StaticResource RouteOverviewHeaderGlyphStyle}" Text="&#xE70F;" />
-                            </Button>
-                        </Grid>
-                    </Border>
 
-                    <Border Grid.Row="1"
+                    <Border Grid.Row="0"
                             BorderBrush="{DynamicResource Brush.BorderSoft}"
                             BorderThickness="1"
                             CornerRadius="14"
@@ -503,7 +449,7 @@
                             </ListBox>
                     </Border>
 
-                    <Border Grid.Row="2" Margin="0,10,0,0" Padding="10">
+                    <Border Grid.Row="1" Margin="0,10,0,0" Padding="10">
                         <Border.Style>
                             <Style TargetType="Border" BasedOn="{StaticResource SoftCardStyle}">
                                 <Style.Triggers>
@@ -634,17 +580,6 @@
                             <Border MinHeight="54" Margin="0,0,6,6" Padding="12,7" CornerRadius="10" Background="{DynamicResource Brush.CardSoft}" BorderBrush="{DynamicResource Brush.BorderSoft}" BorderThickness="1"><StackPanel VerticalAlignment="Center"><TextBlock FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" Text="Gesamtgewicht" /><TextBlock Margin="0,1,0,0" FontSize="15" FontWeight="SemiBold" Text="{Binding SelectedTourTotalWeightValueText}" /></StackPanel></Border>
                             <Border MinHeight="54" Margin="0,0,6,6" Padding="12,5" CornerRadius="10" Background="{DynamicResource Brush.CardSoft}" BorderBrush="{DynamicResource Brush.BorderSoft}" BorderThickness="1" ToolTip="{Binding SelectedTourLoadSummaryText}"><StackPanel VerticalAlignment="Center"><TextBlock FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" Text="Auslastung" /><TextBlock FontSize="14" FontWeight="SemiBold" Text="{Binding SelectedTourCapacityValueText}" TextTrimming="CharacterEllipsis" /><TextBlock FontSize="9" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding SelectedTourCapacityPercentText}" /></StackPanel></Border>
                         </UniformGrid>
-
-                        <Border Margin="0,10,0,0" Padding="12" CornerRadius="10" Background="{DynamicResource Brush.CardSoft}">
-                            <StackPanel>
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" HorizontalAlignment="Right" Content="Markierung speichern" Command="{Binding SaveFullStatusCommand}" />
-                                    <CheckBox Content="Tour ist voll" VerticalAlignment="Center" IsChecked="{Binding EditorIsFull}" />
-                                </DockPanel>
-                                <TextBlock Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap"
-                                           Text="Manuelle Einschätzung der Kapazität. Die Markierung bleibt bis zum manuellen Aufheben bestehen." />
-                            </StackPanel>
-                        </Border>
 
                         <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding SelectedTourWarnings}">
                             <ItemsControl.ItemTemplate>

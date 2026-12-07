@@ -196,6 +196,7 @@ public sealed partial class KarteSectionViewModel : SectionViewModelBase
     private bool _isMapLegendPanelVisible;
     private double _pinInfoCardScale = 1.0;
     private bool _mapPinInfoCardShowName = true;
+    private MapTopBarPreference _mapTopBar = new();
     private bool _mapOpenPinInfoCardOnHover = true;
     private bool _mapPinInfoCardShowOrderNumber = true;
     private bool _mapPinInfoCardShowStreet = true;
@@ -288,7 +289,7 @@ public sealed partial class KarteSectionViewModel : SectionViewModelBase
 
         RefreshCommand = new AsyncCommand(RefreshAsync);
         SearchCommand = new AsyncCommand(SearchAsync);
-        RecalculateScheduleCommand = new AsyncCommand(RecalculateScheduleAsync);
+        RecalculateScheduleCommand = new AsyncCommand(RecalculateScheduleAsync, CanRefreshTravelTimes);
         CenterSelectedOrderCommand = new DelegateCommand(CenterSelectedOrder, () => SelectedOrder is not null);
         AddToRouteCommand = new DelegateCommand(AddSelectedOrderToRoute, CanAddSelectedOrderToCurrentRoute);
         AddToNewTourCommand = new DelegateCommand(AddSelectedOrderToNewTour, CanAddSelectedOrderToNewTour);
@@ -514,6 +515,7 @@ public sealed partial class KarteSectionViewModel : SectionViewModelBase
             if (SetProperty(ref _isRouteCalculating, value))
             {
                 RaiseCommandStates();
+                NotifyTravelTimeHistoryChanged();
             }
         }
     }
@@ -741,6 +743,11 @@ public sealed partial class KarteSectionViewModel : SectionViewModelBase
     public int SearchFocusRevision => _searchFocusRevision;
 
     public bool MapPinInfoCardShowName => _mapPinInfoCardShowName;
+    public MapTopBarPreference MapTopBar
+    {
+        get => _mapTopBar;
+        internal set => SetProperty(ref _mapTopBar, value);
+    }
     public bool MapOpenPinInfoCardOnHover => _mapOpenPinInfoCardOnHover;
     public bool MapPinInfoCardShowOrderNumber => _mapPinInfoCardShowOrderNumber;
     public bool MapPinInfoCardShowStreet => _mapPinInfoCardShowStreet;
@@ -784,6 +791,8 @@ public sealed partial class KarteSectionViewModel : SectionViewModelBase
                 }
 
                 MarkRouteChanged();
+                if (!_suppressRouteChangeTracking && HasRebuildableCurrentRoute())
+                    ApplyRouteStartTimeFromInput();
             }
         }
     }

@@ -16,13 +16,14 @@ public sealed class GermanDateLocalizationTests
     }
 
     [Fact]
-    public void CreateAndEditTourDialog_UseTheSameLocalizedDateLabel()
+    public void CreateAndEditTourDialog_UseTheShortGermanDateLabel()
     {
         var xaml = ReadRepositoryFile("src", "Tourenplaner.CSharp.App", "Views", "Dialogs", "CreateTourDialogWindow.xaml");
         var codeBehind = ReadRepositoryFile("src", "Tourenplaner.CSharp.App", "Views", "Dialogs", "CreateTourDialogWindow.xaml.cs");
 
-        Assert.Contains("GermanDateUiText.FieldLabel", xaml, StringComparison.Ordinal);
-        Assert.Contains("TextWrapping=\"Wrap\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("Text=\"Datum\"", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("GermanDateUiText.FieldLabel", xaml, StringComparison.Ordinal);
+        Assert.Contains("<controls:ModernDatePickerField", xaml, StringComparison.Ordinal);
         Assert.Contains("Title = \"Liefertour bearbeiten\"", codeBehind, StringComparison.Ordinal);
         Assert.Contains("DialogHeading.Text = \"Liefertour bearbeiten\"", codeBehind, StringComparison.Ordinal);
     }

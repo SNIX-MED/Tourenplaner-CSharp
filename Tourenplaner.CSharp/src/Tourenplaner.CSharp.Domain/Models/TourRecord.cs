@@ -74,4 +74,5 @@ public sealed class TourTravelTimeProfile
     public int OptimisticMinutes { get; set; }
     public int RealisticMinutes { get; set; }
     public int PessimisticMinutes { get; set; }
+    public double? DistanceKm { get; set; }
 }

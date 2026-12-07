@@ -6,6 +6,8 @@ namespace Tourenplaner.CSharp.App.ViewModels.Sections;
 
 public sealed partial class KarteSectionViewModel
 {
+    internal bool IsApplyingRemoteSnapshot { get; private set; }
+
     internal Task RefreshAfterRemoteChangeAsync(AppDataChangedEventArgs change) => _remoteRefreshQueue.EnqueueAsync(change);
 
     private async Task RefreshRemoteBatchAsync(IReadOnlyList<AppDataChangedEventArgs> changes)
@@ -56,6 +58,7 @@ public sealed partial class KarteSectionViewModel
     private async Task ApplyRemoteSnapshotAsync(IReadOnlyList<AppDataChangedEventArgs> changes)
     {
         await _orderRefreshGate.WaitAsync();
+        IsApplyingRemoteSnapshot = true;
         try
         {
             // Take the snapshot before replacing any lists or selection. A remote refresh is read-only;
@@ -144,7 +147,11 @@ public sealed partial class KarteSectionViewModel
             UpdateRouteSummary();
             RebuildPlannedTourRouteOverlays();
         }
-        finally { _orderRefreshGate.Release(); }
+        finally
+        {
+            IsApplyingRemoteSnapshot = false;
+            _orderRefreshGate.Release();
+        }
     }
 
     private static string TourDisplaySnapshot(TourRecord tour)
@@ -158,6 +165,7 @@ public sealed partial class KarteSectionViewModel
     {
         tour.Date, tour.StartTime, tour.RouteMode, tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId,
         tour.SecondaryTrailerId, tour.RouteGeometryPoints, tour.RouteGeometrySignature,
+        tour.TravelTimeCache, tour.TravelTimeProfileCache,
         Stops = tour.Stops.OrderBy(s => s.Order).Select(s => new { s.Id, s.StopKind, s.Lat, s.Lng, s.Lon })
     });
 }

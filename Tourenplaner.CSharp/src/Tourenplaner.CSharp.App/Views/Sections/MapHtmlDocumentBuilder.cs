@@ -1,5 +1,7 @@
 namespace Tourenplaner.CSharp.App.Views.Sections;
 
+internal sealed record MapViewport(double Longitude, double Latitude, double Zoom, double Bearing, double Pitch);
+
 internal static class MapHtmlDocumentBuilder
 {
     public static string Build(
@@ -15,7 +17,8 @@ internal static class MapHtmlDocumentBuilder
         bool mapOverlayUseDepartAtTraffic,
         bool mapOverlayAvoidFerries,
         double pinInfoCardScale,
-        int currentRouteAppliedMaxSpeedKmh)
+        int currentRouteAppliedMaxSpeedKmh,
+        MapViewport? viewport = null)
     {
         var normalizedPinInfoCardScale = pinInfoCardScale is >= 0.7d and <= 1.8d
             ? pinInfoCardScale
@@ -41,7 +44,13 @@ internal static class MapHtmlDocumentBuilder
                  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
                  <style>
                    html, body, #map { height: 100%; margin: 0; padding: 0; }
-                   html, body { border-radius: 14px; overflow: hidden; }
+                   html, body { --map-corner-radius: 14px; border-radius: var(--map-corner-radius); overflow: hidden; }
+                   #map .mapboxgl-ctrl-bottom-left > .mapboxgl-ctrl-attrib {
+                     border-radius: var(--map-corner-radius);
+                   }
+                   #map .mapboxgl-ctrl-bottom-left > .mapboxgl-ctrl-attrib:not(.mapboxgl-compact) {
+                     padding-inline: 10px;
+                   }
                    body { font-family: Segoe UI, sans-serif; background: transparent; }
                    #map { background: #f8fafc; }
                    .status { position: absolute; left: auto !important; top: auto !important; right: 10px !important; bottom: 44px !important; z-index: 1000; display: none; background: rgba(255,255,255,.96); border: 1px solid #fca5a5; border-radius: 8px; padding: 6px 8px; font-size: 12px; color: #b91c1c; }
@@ -579,15 +588,24 @@ internal static class MapHtmlDocumentBuilder
                           [11.2, 48.3]   // [eastLng, northLat]
                         ];
 
+                         const viewport = __INITIAL_MAP_VIEWPORT__;
                          const map = ttSdk.map({
                            key: apiKey,
                            container: 'map',
+                           attributionControlPosition: 'bottom-left',
                            style: resolveInitialStyleUri(),
-                           center: [8.5417, 47.3769],
-                           zoom: 10,
+                           center: viewport ? [viewport.Longitude, viewport.Latitude] : [8.5417, 47.3769],
+                           zoom: viewport ? viewport.Zoom : 10,
+                           bearing: viewport ? viewport.Bearing : 0,
+                           pitch: viewport ? viewport.Pitch : 0,
                            minZoom: 6.5,
                            maxBounds: mapMaxBounds
                          });
+                         window.gawelaGetViewport = function() {
+                           const center = map.getCenter();
+                           return { Longitude: center.lng, Latitude: center.lat, Zoom: map.getZoom(),
+                             Bearing: map.getBearing(), Pitch: map.getPitch() };
+                         };
                          const mapCanvas = map.getCanvas();
                          let manualStopContextCoordinates = null;
                          let contextMenuOrderId = '';
@@ -707,7 +725,7 @@ internal static class MapHtmlDocumentBuilder
                          let plannedTourManualStopMarkers = [];
                          let tempSearchMarker = null;
                          let companyMarkerLocation = null;
-                         let hasAppliedInitialMarkerFit = false;
+                         let hasAppliedInitialMarkerFit = viewport !== null;
                          let routePopupVisible = false;
                          let markerPopupHoverEnabled = true;
                          let stickyPopupOrderId = '';
@@ -2643,7 +2661,7 @@ internal static class MapHtmlDocumentBuilder
                            valid.forEach(point => bounds.extend([point.lon, point.lat]));
                            map.fitBounds(bounds, { padding: 40, maxZoom: 14 });
                          };
-                         window.gawelaSetMarkers = function(markers) {
+                         window.gawelaSetMarkers = function(markers, allowAutoCenter = true) {
                            window.__gawelaLastMarkers = Array.isArray(markers) ? markers : [];
                            clearMarkers(mapMarkers);
                            markerMap = new Map();
@@ -2741,7 +2759,7 @@ internal static class MapHtmlDocumentBuilder
                            });
 
                            if (hasBounds && !hasAppliedInitialMarkerFit) {
-                             map.fitBounds(bounds, { padding: 24, maxZoom: 14 });
+                             if (allowAutoCenter) map.fitBounds(bounds, { padding: 24, maxZoom: 14 });
                              hasAppliedInitialMarkerFit = true;
                            }
                            scheduleMarkerFanOutRecompute();
@@ -3201,11 +3219,11 @@ internal static class MapHtmlDocumentBuilder
                            applyRouteStopHighlight();
                         };
 
-                         window.gawelaHighlightMarker = function(orderId) {
+                         window.gawelaHighlightMarker = function(orderId, allowFocus = true) {
                            if (dismissedOrderPopupIds.has(String(orderId || ''))) return;
                            const marker = markerMap.get(orderId);
                            if (!marker || marker.__gawelaDuplicateOrderPin) return;
-                           map.easeTo({ center: marker.getLngLat(), duration: 350 });
+                           if (allowFocus) map.easeTo({ center: marker.getLngLat(), duration: 350 });
                            const popup = marker.getPopup();
                            if (popup) {
                              if (typeof popup.isOpen !== 'function' || !popup.isOpen()) popup.addTo(map);
@@ -3215,7 +3233,7 @@ internal static class MapHtmlDocumentBuilder
                            }
                          };
 
-                         window.gawelaHighlightRouteStop = function(orderId) {
+                         window.gawelaHighlightRouteStop = function(orderId, allowFocus = true) {
                            const previousId = highlightedRouteStopId;
                            highlightedRouteStopId = (orderId || '').toString().trim();
                            if (previousId && previousId !== highlightedRouteStopId) {
@@ -3228,7 +3246,7 @@ internal static class MapHtmlDocumentBuilder
                            applyRouteStopHighlight();
                            const marker = routeMarkerMap.get(highlightedRouteStopId);
                            if (!marker) return;
-                           map.easeTo({ center: marker.getLngLat(), duration: 350 });
+                           if (allowFocus) map.easeTo({ center: marker.getLngLat(), duration: 350 });
                            const popup = marker.getPopup();
                            if (popup && !dismissedOrderPopupIds.has(highlightedRouteStopId)) {
                              if (typeof popup.isOpen !== 'function' || !popup.isOpen()) popup.addTo(map);
@@ -3517,6 +3535,7 @@ internal static class MapHtmlDocumentBuilder
             .Replace("__TT_USE_VEHICLE_DIMENSIONS__", mapOverlayUseVehicleDimensions ? "true" : "false")
             .Replace("__TT_USE_VEHICLE_WEIGHT_RESTRICTIONS__", mapOverlayUseVehicleWeightRestrictions ? "true" : "false")
             .Replace("__TT_USE_DEPART_AT_TRAFFIC__", mapOverlayUseDepartAtTraffic ? "true" : "false")
+            .Replace("__INITIAL_MAP_VIEWPORT__", System.Text.Json.JsonSerializer.Serialize(viewport))
             .Replace("__TT_AVOID_FERRIES__", mapOverlayAvoidFerries ? "true" : "false")
             .Replace("__PIN_INFO_CARD_SCALE__", pinInfoCardScaleToken)
             .Replace("__TT_TILE_CACHE__", tomTomEnableTileCache ? "true" : "false")

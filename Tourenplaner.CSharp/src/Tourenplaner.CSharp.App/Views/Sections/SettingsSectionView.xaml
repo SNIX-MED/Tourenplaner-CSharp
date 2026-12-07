@@ -1615,6 +1615,44 @@
                                             </StackPanel>
                                         </Border>
                                     </Expander>
+                                    <Expander Header="Karten-Topbar"
+                                              Tag="Sichtbare Schaltflächen für dein Benutzerprofil auswählen."
+                                              Style="{StaticResource SettingsAdvancedExpanderStyle}">
+                                        <Border Style="{StaticResource SettingsExpanderContentPanelStyle}">
+                                            <WrapPanel>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="Filter" IsChecked="{Binding ShowMapTopBarFilter, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="Legende" IsChecked="{Binding ShowMapTopBarLegend, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="Alle geplanten Touren anzeigen" IsChecked="{Binding ShowMapTopBarPlannedTours, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="Alle Infokarten anzeigen" IsChecked="{Binding ShowMapTopBarInfoCards, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="WEBFLEET-Fahrzeuge" IsChecked="{Binding ShowMapTopBarWebfleet, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="XML-Import" IsChecked="{Binding ShowMapTopBarXmlImport, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="Route exportieren" IsChecked="{Binding ShowMapTopBarRouteExport, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="Benutzerauswahl" IsChecked="{Binding ShowMapTopBarUserSelection, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="Rückgängig" IsChecked="{Binding ShowMapTopBarUndo, Mode=TwoWay}" />
+                                                </Border>
+                                                <Border Style="{StaticResource ToggleTileStyle}">
+                                                    <CheckBox Content="Wiederholen" IsChecked="{Binding ShowMapTopBarRedo, Mode=TwoWay}" />
+                                                </Border>
+                                            </WrapPanel>
+                                        </Border>
+                                    </Expander>
                                     </StackPanel>
                                 </StackPanel>
 

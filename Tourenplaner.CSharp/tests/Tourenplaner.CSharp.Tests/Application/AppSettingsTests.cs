@@ -7,6 +7,38 @@ namespace Tourenplaner.CSharp.Tests.Application;
 public class AppSettingsTests
 {
     [Fact]
+    public void SidebarStartsCollapsedAndRemembersEachUsersLastState()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>("""{"UserPreferencesByUser":{"Mike":{}}}""")!;
+        var mike = settings.ResolveUserPreference("Mike");
+        Assert.True(mike.IsSidebarCollapsed);
+        mike.IsSidebarCollapsed = false;
+        settings.SetUserPreference("Mike", mike);
+
+        var restored = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings))!;
+        Assert.False(restored.ResolveUserPreference("Mike").IsSidebarCollapsed);
+        Assert.True(restored.ResolveUserPreference("Pascal").IsSidebarCollapsed);
+    }
+
+    [Fact]
+    public void MapTopBarPreferencesKeepDefaultsAndRoundTripPerUser()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>("""{"UserPreferencesByUser":{"Mike":{}}}""")!;
+        var mike = settings.ResolveUserPreference("Mike");
+        Assert.Equal(new MapTopBarPreference(), mike.MapTopBar);
+        Assert.False(mike.MapTopBar.ShowInfoCards);
+        Assert.False(mike.MapTopBar.ShowUserSelection);
+        Assert.True(mike.MapTopBar.ShowFilter);
+
+        mike.MapTopBar = mike.MapTopBar with { ShowInfoCards = true, ShowFilter = false };
+        settings.SetUserPreference("Mike", mike);
+        var restored = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings))!;
+
+        Assert.Equal(mike.MapTopBar, restored.ResolveUserPreference("Mike").MapTopBar);
+        Assert.Equal(new MapTopBarPreference(), restored.ResolveUserPreference("Pascal").MapTopBar);
+    }
+
+    [Fact]
     public void TrafficRaster_DefaultsOffAndRequiresOptInForLegacyPreferences()
     {
         var defaults = new MapOverlayUserPreference();

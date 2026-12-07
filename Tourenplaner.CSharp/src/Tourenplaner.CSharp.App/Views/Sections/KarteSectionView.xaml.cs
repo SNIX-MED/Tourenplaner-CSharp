@@ -44,7 +44,8 @@ public partial class KarteSectionView : UserControl
         SpeedLimitBadge = 1 << 10,
         RouteWithoutAutoCenter = 1 << 11,
         PinInfoCardHoverBehavior = 1 << 12,
-        NewXmlOrdersFocus = 1 << 13
+        NewXmlOrdersFocus = 1 << 13,
+        PreserveViewport = 1 << 14
     }
 
     private static readonly GridLength DefaultRoutePanelWidth = new(460d, GridUnitType.Pixel);
@@ -365,19 +366,26 @@ public partial class KarteSectionView : UserControl
         else if (e.PropertyName == nameof(KarteSectionViewModel.TomTomApiKey) ||
                  e.PropertyName == nameof(KarteSectionViewModel.TomTomEnableTileCache))
         {
-            _ = ReloadMapDocumentAsync();
+            _ = ReloadMapDocumentAsync(preserveViewport: DataContext is KarteSectionViewModel { IsApplyingRemoteSnapshot: true });
         }
     }
 
-    private async Task ReloadMapDocumentAsync()
+    private async Task ReloadMapDocumentAsync(bool preserveViewport = false)
     {
         if (!_mapReady || MapWebView.CoreWebView2 is null || DataContext is not KarteSectionViewModel vm)
         {
             return;
         }
 
+        MapViewport? viewport = null;
+        if (preserveViewport && _mapScriptReady)
+        {
+            var cameraJson = await MapWebView.CoreWebView2.ExecuteScriptAsync("window.gawelaGetViewport?.() ?? null");
+            viewport = JsonSerializer.Deserialize<MapViewport>(cameraJson);
+        }
+
         _mapScriptReady = false;
-        _hasAutoCenteredRouteForCurrentMapDocument = false;
+        _hasAutoCenteredRouteForCurrentMapDocument = viewport is not null;
         _lastCompanyMarkerPayloadJson = null;
         var html = MapHtmlDocumentBuilder.Build(
             vm.TomTomApiKey,
@@ -392,13 +400,16 @@ public partial class KarteSectionView : UserControl
             vm.TomTomUseDepartAtTraffic,
             vm.TomTomAvoidFerries,
             vm.PinInfoCardScale,
-            vm.CurrentRouteAppliedMaxSpeedKmh);
+            vm.CurrentRouteAppliedMaxSpeedKmh,
+            viewport);
         MapWebView.NavigateToString(html);
         await Task.CompletedTask;
     }
 
     private void QueueMapRefresh(MapRefreshOperation operation, int debounceMilliseconds = 0)
     {
+        if (DataContext is KarteSectionViewModel { IsApplyingRemoteSnapshot: true })
+            operation |= MapRefreshOperation.PreserveViewport;
         _pendingMapRefresh |= operation;
         _ = ProcessMapRefreshQueueAsync(debounceMilliseconds);
     }
@@ -485,6 +496,10 @@ public partial class KarteSectionView : UserControl
 
     private async Task ExecuteMapRefreshAsync(MapRefreshOperation operation)
     {
+        var allowFocus = (operation & MapRefreshOperation.PreserveViewport) == 0 &&
+                         DataContext is not KarteSectionViewModel { IsApplyingRemoteSnapshot: true };
+        var focusRouteStop = allowFocus && (operation & MapRefreshOperation.RouteSelection) != 0;
+
         if ((operation & MapRefreshOperation.DetailsToggle) != 0)
         {
             await ApplyDetailsToggleStateAsync();
@@ -497,10 +512,10 @@ public partial class KarteSectionView : UserControl
 
         if ((operation & MapRefreshOperation.Markers) != 0)
         {
-            await PushMarkersToMapAsync();
+            await PushMarkersToMapAsync(allowFocus);
             if ((operation & MapRefreshOperation.MarkerSelection) != 0)
             {
-                await HighlightSelectedMarkerAsync();
+                await HighlightSelectedMarkerAsync(allowFocus);
             }
         }
         else
@@ -525,12 +540,12 @@ public partial class KarteSectionView : UserControl
 
             if ((operation & MapRefreshOperation.TemporarySearchPin) != 0)
             {
-                await ApplyTemporarySearchPinAsync();
+                await ApplyTemporarySearchPinAsync(allowFocus);
             }
 
             if ((operation & MapRefreshOperation.MarkerSelection) != 0)
             {
-                await HighlightSelectedMarkerAsync();
+                await HighlightSelectedMarkerAsync(allowFocus);
             }
         }
 
@@ -539,8 +554,8 @@ public partial class KarteSectionView : UserControl
             // A regular route refresh may be raised again when order/product data changes.
             // Only the first route render of a map document may choose the initial viewport;
             // subsequent route refreshes preserve the user's viewport.
-            var allowInitialAutoCenter = !_hasAutoCenteredRouteForCurrentMapDocument && !IsAutomaticMapFocusSuppressed;
-            await PushRouteToMapAsync(allowAutoCenter: allowInitialAutoCenter);
+            var allowInitialAutoCenter = allowFocus && !_hasAutoCenteredRouteForCurrentMapDocument && !IsAutomaticMapFocusSuppressed;
+            await PushRouteToMapAsync(allowInitialAutoCenter, focusRouteStop);
             if (allowInitialAutoCenter && _mapReady && _mapScriptReady)
             {
                 _hasAutoCenteredRouteForCurrentMapDocument = true;
@@ -548,13 +563,13 @@ public partial class KarteSectionView : UserControl
         }
         else if ((operation & MapRefreshOperation.RouteWithoutAutoCenter) != 0)
         {
-            await PushRouteToMapAsync(allowAutoCenter: false);
+            await PushRouteToMapAsync(allowAutoCenter: false, focusRouteStop: focusRouteStop);
         }
         else
         {
             if ((operation & MapRefreshOperation.RouteSelection) != 0)
             {
-                await HighlightSelectedRouteStopAsync();
+                await HighlightSelectedRouteStopAsync(focusRouteStop);
             }
 
             if ((operation & MapRefreshOperation.PlannedTourOverlayHighlight) != 0)
@@ -563,7 +578,7 @@ public partial class KarteSectionView : UserControl
             }
         }
 
-        if ((operation & MapRefreshOperation.NewXmlOrdersFocus) != 0) await FocusNewXmlOrdersAsync();
+        if (allowFocus && (operation & MapRefreshOperation.NewXmlOrdersFocus) != 0) await FocusNewXmlOrdersAsync();
     }
 
     private async Task FocusNewXmlOrdersAsync()
@@ -997,7 +1012,7 @@ public partial class KarteSectionView : UserControl
         }
     }
 
-    private async Task PushMarkersToMapAsync()
+    private async Task PushMarkersToMapAsync(bool allowFocus)
     {
         if (!_mapReady || !_mapScriptReady || DataContext is not KarteSectionViewModel vm || MapWebView.CoreWebView2 is null)
         {
@@ -1044,7 +1059,8 @@ public partial class KarteSectionView : UserControl
         }).ToList();
 
         var json = JsonSerializer.Serialize(markers);
-        await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaSetMarkers === 'function') window.gawelaSetMarkers({json});");
+        var allowFocusJson = allowFocus ? "true" : "false";
+        await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaSetMarkers === 'function') window.gawelaSetMarkers({json}, {allowFocusJson});");
         var webfleetVehicles = vm.GetWebfleetVehicleSnapshot().Select(x => new
         {
             name = x.Name, driver = x.DriverName, lat = x.Latitude, lon = x.Longitude,
@@ -1093,7 +1109,7 @@ public partial class KarteSectionView : UserControl
         await ApplyPinInfoCardScaleAsync();
         await ApplyPinInfoCardZoomBehaviorAsync();
         await ApplyPinInfoCardHoverBehaviorAsync();
-        await ApplyTemporarySearchPinAsync();
+        await ApplyTemporarySearchPinAsync(allowFocus);
     }
 
     private async Task ApplySpeedLimitBadgeAsync()
@@ -1107,7 +1123,7 @@ public partial class KarteSectionView : UserControl
             $"if (typeof window.gawelaSetSpeedLimit === 'function') window.gawelaSetSpeedLimit({vm.CurrentRouteAppliedMaxSpeedKmh});");
     }
 
-    private async Task PushRouteToMapAsync(bool allowAutoCenter = true)
+    private async Task PushRouteToMapAsync(bool allowAutoCenter, bool focusRouteStop)
     {
         if (!_mapReady || !_mapScriptReady || DataContext is not KarteSectionViewModel vm || MapWebView.CoreWebView2 is null)
         {
@@ -1190,11 +1206,11 @@ public partial class KarteSectionView : UserControl
         await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaSetPlannedTourOverlays === 'function') window.gawelaSetPlannedTourOverlays({overlaysJson});");
         await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaUpdateRoute === 'function') window.gawelaUpdateRoute({routeJson}, {geometryJson}, {routeColorJson}, {trafficSegmentsJson}, {allowAutoCenterJson});");
         await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaSetRouteInfo === 'function') window.gawelaSetRouteInfo({routeInfoJson});");
-        await HighlightSelectedRouteStopAsync();
+        await HighlightSelectedRouteStopAsync(focusRouteStop);
         await HighlightPlannedTourOverlayAsync();
     }
 
-    private async Task HighlightSelectedMarkerAsync()
+    private async Task HighlightSelectedMarkerAsync(bool allowFocus)
     {
         if (!_mapReady || !_mapScriptReady || DataContext is not KarteSectionViewModel vm || MapWebView.CoreWebView2 is null)
         {
@@ -1206,10 +1222,11 @@ public partial class KarteSectionView : UserControl
             : vm.SelectedOrder?.MarkerId ?? vm.SelectedRouteStop?.MarkerId ?? string.Empty;
         var jsonId = JsonSerializer.Serialize(id);
         await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaSetStickyPopupOrderId === 'function') window.gawelaSetStickyPopupOrderId({jsonId});");
-        await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaHighlightMarker === 'function') window.gawelaHighlightMarker({jsonId});");
+        var allowFocusJson = allowFocus ? "true" : "false";
+        await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaHighlightMarker === 'function') window.gawelaHighlightMarker({jsonId}, {allowFocusJson});");
     }
 
-    private async Task HighlightSelectedRouteStopAsync()
+    private async Task HighlightSelectedRouteStopAsync(bool allowFocus)
     {
         if (!_mapReady || !_mapScriptReady || DataContext is not KarteSectionViewModel vm || MapWebView.CoreWebView2 is null)
         {
@@ -1219,7 +1236,8 @@ public partial class KarteSectionView : UserControl
         var id = vm.SelectedRouteStop is { IsLegSelected: true }
             ? string.Empty
             : vm.SelectedRouteStop?.MarkerId ?? string.Empty;
-        await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaHighlightRouteStop === 'function') window.gawelaHighlightRouteStop({JsonSerializer.Serialize(id)});");
+        var allowFocusJson = allowFocus ? "true" : "false";
+        await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaHighlightRouteStop === 'function') window.gawelaHighlightRouteStop({JsonSerializer.Serialize(id)}, {allowFocusJson});");
     }
 
     private async Task HighlightPlannedTourOverlayAsync()
@@ -2045,7 +2063,7 @@ public partial class KarteSectionView : UserControl
         vm.RemovePauseAfterSelectedRouteStop();
     }
 
-    private async Task ApplyTemporarySearchPinAsync()
+    private async Task ApplyTemporarySearchPinAsync(bool allowFocus)
     {
         if (!_mapReady || !_mapScriptReady || MapWebView.CoreWebView2 is null || DataContext is not KarteSectionViewModel vm)
         {
@@ -2064,7 +2082,7 @@ public partial class KarteSectionView : UserControl
             lat = vm.TemporarySearchPinLatitude,
             lon = vm.TemporarySearchPinLongitude,
             label = vm.TemporarySearchPinLabel,
-            focus = vm.TemporarySearchPinRevision != _lastFocusedTemporarySearchPinRevision
+            focus = allowFocus && vm.TemporarySearchPinRevision != _lastFocusedTemporarySearchPinRevision
         });
         await MapWebView.CoreWebView2.ExecuteScriptAsync(
             $"if (typeof window.gawelaSetTempSearchMarker === 'function') window.gawelaSetTempSearchMarker({payload});");

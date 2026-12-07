@@ -16,12 +16,36 @@ public partial class MainWindow : Window
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Tourenplaner.CSharp", "data", "main-window.json");
 
-    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    private bool _waitingForSidebarSave;
+
+    protected override async void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         base.OnClosing(e);
         if (e.Cancel) return;
         if (DataContext is MainShellViewModel shell)
         {
+            if (_waitingForSidebarSave)
+            {
+                e.Cancel = true;
+                return;
+            }
+            if (!shell.PendingSidebarSave.IsCompleted)
+            {
+                e.Cancel = true;
+                _waitingForSidebarSave = true;
+                try
+                {
+                    await Task.Yield();
+                    await shell.PendingSidebarSave;
+                }
+                finally
+                {
+                    _waitingForSidebarSave = false;
+                }
+                Close();
+                return;
+            }
+
             var sections = shell.NavigationItems.Select(x => x.Section)
                 .OfType<ViewModels.Sections.SectionViewModelBase>()
                 .Where(x => x.HasUnsavedChanges).Select(x => x.Title).Distinct().ToList();

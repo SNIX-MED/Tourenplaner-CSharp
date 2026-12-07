@@ -6,8 +6,13 @@ namespace Tourenplaner.CSharp.App.ViewModels;
 
 public sealed partial class MainShellViewModel
 {
+    private readonly SemaphoreSlim _sidebarPreferenceGate = new(1, 1);
+    private int _sidebarChangeRevision;
+    internal Task PendingSidebarSave { get; private set; } = Task.CompletedTask;
+
     private async Task InitializeUserSelectionAsync()
     {
+        var sidebarRevision = _sidebarChangeRevision;
         try
         {
             var settingsTask = _appSettingsRepository.LoadAsync();
@@ -46,7 +51,10 @@ public sealed partial class MainShellViewModel
 
             SelectedUserName = preferred;
             _suppressUserSelectionChange = false;
+            var userChanged = !string.Equals(CurrentUserName, preferred, StringComparison.OrdinalIgnoreCase);
             CurrentUserName = preferred;
+            if (userChanged || sidebarRevision == _sidebarChangeRevision)
+                SetSidebarCollapsed(settings.ResolveUserPreference(preferred).IsSidebarCollapsed);
             await LocalUserSessionService.SaveAsync(preferred);
         }
         catch
@@ -56,6 +64,58 @@ public sealed partial class MainShellViewModel
             AvailableUserNames.Add(CurrentUserName);
             SelectedUserName = CurrentUserName;
             _suppressUserSelectionChange = false;
+        }
+    }
+
+    private async Task SaveSidebarPreferenceAsync(string userName, bool isCollapsed)
+    {
+        await _sidebarPreferenceGate.WaitAsync();
+        try
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                var settings = await _appSettingsRepository.LoadAsync();
+                var preference = settings.ResolveUserPreference(userName);
+                if (preference.IsSidebarCollapsed == isCollapsed) return;
+                preference.IsSidebarCollapsed = isCollapsed;
+                settings.SetUserPreference(userName, preference);
+                try
+                {
+                    await _appSettingsRepository.SaveAsync(settings);
+                    return;
+                }
+                catch (ConcurrencyConflictException) when (attempt < 2) { }
+            }
+        }
+        catch (Exception)
+        {
+            ToastNotificationService.ShowInfo("Die Sidebar-Einstellung konnte nicht gespeichert werden.");
+        }
+        finally
+        {
+            _sidebarPreferenceGate.Release();
+        }
+    }
+
+    private async Task RestoreSidebarPreferenceAsync(string userName)
+    {
+        SetSidebarCollapsed(true);
+        var sidebarRevision = _sidebarChangeRevision;
+        await _sidebarPreferenceGate.WaitAsync();
+        try
+        {
+            var settings = await _appSettingsRepository.LoadAsync();
+            if (sidebarRevision == _sidebarChangeRevision &&
+                string.Equals(CurrentUserName, userName, StringComparison.OrdinalIgnoreCase))
+                SetSidebarCollapsed(settings.ResolveUserPreference(userName).IsSidebarCollapsed);
+        }
+        catch (Exception)
+        {
+            ToastNotificationService.ShowInfo("Die Sidebar-Einstellung konnte nicht geladen werden.");
+        }
+        finally
+        {
+            _sidebarPreferenceGate.Release();
         }
     }
 
@@ -97,6 +157,7 @@ public sealed partial class MainShellViewModel
 
         await LocalUserSessionService.SaveAsync(normalized);
         CurrentUserName = normalized;
+        await RestoreSidebarPreferenceAsync(normalized);
         await _historyService.ResetSessionAsync(normalized);
         if (!AvailableUserNames.Contains(normalized, StringComparer.OrdinalIgnoreCase))
         {

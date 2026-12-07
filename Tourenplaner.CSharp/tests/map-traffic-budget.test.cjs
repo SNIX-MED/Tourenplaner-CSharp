@@ -3,7 +3,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync(path.join(__dirname, '../src/Tourenplaner.CSharp.App/Views/Sections/MapHtmlDocumentBuilder.cs'), 'utf8');
 const layersCode = source.slice(source.indexOf('const blockedTrafficLayers ='), source.indexOf('const ensureRouteLayersOnTop ='));
-const errorCode = source.slice(source.indexOf('const describeMapError ='), source.indexOf('window.gawelaSetMarkers = function(markers)'));
+const errorCode = source.slice(source.indexOf('const describeMapError ='), source.indexOf('window.gawelaSetMarkers = function(markers,'));
 const statusCode = source.slice(source.indexOf('const statusEl ='), source.indexOf('const postDiag ='));
 let checks = 0;
 for (const size of [256, 512]) {

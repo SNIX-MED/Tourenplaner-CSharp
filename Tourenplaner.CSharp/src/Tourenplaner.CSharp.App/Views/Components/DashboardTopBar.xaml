@@ -4,12 +4,14 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:controls="clr-namespace:Tourenplaner.CSharp.App.Views.Controls"
+             xmlns:converters="clr-namespace:Tourenplaner.CSharp.App.Converters"
              xmlns:sections="clr-namespace:Tourenplaner.CSharp.App.ViewModels.Sections"
              mc:Ignorable="d"
              d:DesignHeight="130"
              d:DesignWidth="1400">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+        <converters:TopBarSearchMarginConverter x:Key="TopBarSearchMarginConverter" />
         <Style x:Key="TopbarToggleButtonStyle" TargetType="ToggleButton">
             <Setter Property="Height" Value="40" />
             <Setter Property="Padding" Value="12,0" />
@@ -71,6 +73,11 @@
             <Setter Property="FontSize" Value="15" />
         </Style>
 
+        <Style x:Key="TopbarTourButtonStyle" TargetType="Button" BasedOn="{StaticResource TopbarCompactButtonStyle}">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+        </Style>
         <Style x:Key="TopbarCompactPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
             <Setter Property="Width" Value="44" />
             <Setter Property="Height" Value="40" />
@@ -173,24 +180,33 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Grid Grid.Column="0" Width="192" VerticalAlignment="Center" Margin="0,0,16,0">
-                <Grid.Style>
-                    <Style TargetType="Grid">
-                        <Setter Property="Visibility" Value="Visible" />
+            <TextBlock Width="192" Margin="0,0,16,0" VerticalAlignment="Center" HorizontalAlignment="Left"
+                       FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                       Text="{Binding SelectedNavigationItem.DisplayName}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsMapSectionActive}" Value="True">
+                                <Setter Property="Grid.ColumnSpan" Value="2" />
+                                <Setter Property="Panel.ZIndex" Value="1" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsSidebarVisible}" Value="True">
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding IsToursSectionActive}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsMapSectionActive}" Value="True" />
+                                    <Condition Binding="{Binding MapSection.ShowRouteStopsPanel}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </MultiDataTrigger>
                         </Style.Triggers>
                     </Style>
-                </Grid.Style>
-                <StackPanel>
-                    <TextBlock FontSize="24"
-                               FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis"
-                               Text="{Binding SelectedNavigationItem.DisplayName}" />
-                </StackPanel>
-            </Grid>
+                </TextBlock.Style>
+            </TextBlock>
 
             <Grid Grid.Column="1" VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
@@ -237,19 +253,41 @@
                             </Grid.ColumnDefinitions>
 
                             <Grid Grid.Column="0">
-                                <Grid.Style>
-                                    <Style TargetType="Grid">
-                                        <Setter Property="HorizontalAlignment" Value="Stretch" />
-                                    </Style>
-                                </Grid.Style>
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" MinWidth="210" MaxWidth="454" />
+                                    <ColumnDefinition Width="*" MinWidth="132" MaxWidth="312" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0"
-                                        Width="300"
+                                <Grid Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center"
+                                      Visibility="{Binding ShowRouteStopsPanel, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Style="{StaticResource TopbarTourButtonStyle}" ToolTip="Vorherige Tour"
+                                            Command="{Binding PreviousTourCommand}" Content="&#xE76B;" />
+                                    <TextBlock Grid.Column="1" Margin="6,0" VerticalAlignment="Center"
+                                               HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               FontSize="19" FontWeight="SemiBold"
+                                               Text="{Binding CurrentStopViewTourName}" ToolTip="{Binding CurrentStopViewTourName}" />
+                                    <Button Grid.Column="2" Style="{StaticResource TopbarTourButtonStyle}" ToolTip="Nächste Tour"
+                                            Command="{Binding NextTourCommand}" Content="&#xE76C;" />
+                                    <Button Grid.Column="3" Margin="8,0,0,0" Style="{StaticResource TopbarTourButtonStyle}"
+                                            ToolTip="Zur Routenübersicht" Command="{Binding LeaveSelectedTourCommand}" Content="&#xE700;" />
+                                    <Button Grid.Column="4" Margin="8,0,0,0" Style="{StaticResource TopbarTourButtonStyle}"
+                                            ToolTip="Fahrzeiten aktualisieren" AutomationProperties.Name="Fahrzeiten aktualisieren"
+                                            Command="{Binding RecalculateScheduleCommand}" Content="&#xE72C;" />
+                                    <Button Grid.Column="5" Margin="8,0,0,0" Style="{StaticResource TopbarTourButtonStyle}"
+                                            ToolTip="{Binding StartTourEditingToolTip}" ToolTipService.ShowOnDisabled="True"
+                                            Command="{Binding StartSelectedTourEditingCommand}" Content="&#xE70F;" />
+                                </Grid>
+                                <Border Grid.Column="1"
                                         Height="40"
-                                        HorizontalAlignment="Left"
-                                        Margin="0,0,8,0"
+                                        Margin="0,0,12,0"
                                         CornerRadius="12"
                                         BorderBrush="{DynamicResource Brush.InputBorder}"
                                         BorderThickness="1"
@@ -384,13 +422,13 @@
                                 </Popup>
                             </Grid>
 
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,8,0">
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
                                 <Button Margin="0,0,8,0" Padding="12,0" Height="40"
                                         Content="Neue Aufträge als gelesen markieren"
                                         Command="{Binding MarkAllNewXmlOrdersSeenCommand}"
                                         Visibility="{Binding HasNewXmlOrders, Converter={StaticResource BoolToVisibilityConverter}}"
                                         ToolTip="Alle neuen Aufträge für deinen Benutzer als gelesen markieren" />
-                            <Grid>
+                            <Grid Margin="0,0,8,0" Visibility="{Binding MapTopBar.ShowFilter, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <ToggleButton x:Name="MapFilterPopupButton"
                                               Width="44"
                                               Padding="0"
@@ -575,7 +613,7 @@
                                 </Popup>
                             </Grid>
                             </StackPanel>
-                            <Grid Grid.Column="2" Margin="0,0,8,0">
+                            <Grid Grid.Column="2" Margin="0,0,8,0" Visibility="{Binding MapTopBar.ShowLegend, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <ToggleButton x:Name="MapLegendPopupButton"
                                               Width="44"
                                               Padding="0"
@@ -757,6 +795,7 @@
                                 </Popup>
                             </Grid>
                             <Button Grid.Column="3"
+                                    Visibility="{Binding MapTopBar.ShowPlannedTours, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Width="44"
                                     Height="40"
                                     Padding="0"
@@ -776,6 +815,7 @@
                                        Source="{Binding ToggleAllPlannedToursImagePath}" />
                             </Button>
                             <Button Grid.Column="4"
+                                    Visibility="{Binding MapTopBar.ShowInfoCards, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Width="44"
                                     Height="40"
                                     Padding="0"
@@ -795,6 +835,7 @@
                                            Source="{Binding PinInfoCardsImagePath}" />
                             </Button>
                             <Button Grid.Column="5"
+                                    Visibility="{Binding MapTopBar.ShowWebfleet, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Width="44"
                                     Height="40"
                                     Padding="0"
@@ -813,6 +854,7 @@
                                        Source="{Binding WebfleetVehiclesButtonImagePath}" />
                             </Button>
                             <Button Grid.Column="6"
+                                    Visibility="{Binding MapTopBar.ShowXmlImport, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Width="44"
                                     Height="40"
                                     Padding="0"
@@ -829,6 +871,7 @@
                                            Text="XML" />
                             </Button>
                             <Button Grid.Column="7"
+                                    Visibility="{Binding MapTopBar.ShowRouteExport, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Width="44"
                                     Height="40"
                                     Padding="0"
@@ -878,10 +921,61 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <Border Grid.Column="0"
-                                    Width="300"
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" MinWidth="210" MaxWidth="454" />
+                                    <ColumnDefinition Width="*" MinWidth="132" MaxWidth="312" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Margin="0,0,12,0" Background="Transparent">
+                                    <Border.ContextMenu>
+                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Header="Kalenderansicht" Command="{Binding ToggleLayoutCommand}" />
+                                            <Separator />
+                                            <MenuItem Header="Heute" Command="{Binding FilterTodayCommand}" />
+                                            <MenuItem Header="Morgen" Command="{Binding FilterTomorrowCommand}" />
+                                            <MenuItem Header="Diese Woche" Command="{Binding FilterThisWeekCommand}" />
+                                            <MenuItem Header="Nur Warnungen" Command="{Binding ToggleWarningsFilterCommand}" />
+                                        </ContextMenu>
+                                    </Border.ContextMenu>
+                                    <Grid VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" FontSize="24" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" Text="Liefertouren">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DataContext.IsSidebarVisible, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ShowCalendarLayout}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <Button Margin="8,0,0,0" Style="{StaticResource TopbarTourButtonStyle}"
+                                                ToolTip="Tour löschen" Command="{Binding DeleteTourCommand}" Content="&#xE74D;" />
+                                            <Button Margin="8,0,0,0" Style="{StaticResource TopbarTourButtonStyle}"
+                                                ToolTip="Tour auf Karte anzeigen" Command="{Binding OpenTourOnMapCommand}" Content="&#xE7B3;" />
+                                            <Button Margin="8,0,0,0" Style="{StaticResource TopbarTourButtonStyle}"
+                                                ToolTip="Tour bearbeiten" Command="{Binding EditTourOnMapCommand}" Content="&#xE70F;" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            <Border Grid.Column="1"
                                     Height="40"
-                                    HorizontalAlignment="Left"
                                     Margin="0,0,12,0"
                                     CornerRadius="12"
                                     BorderBrush="{DynamicResource Brush.InputBorder}"
@@ -929,6 +1023,7 @@
                                 </Grid>
                             </Border>
 
+                            </Grid>
                             <Border Grid.Column="1"
                                     Margin="0,0,8,0"
                                     Style="{StaticResource TopbarFilterSegmentHostStyle}">
@@ -1245,7 +1340,7 @@
                                     Grid.ColumnSpan="2"
                                     Width="300"
                                     Height="40"
-                                    Margin="0,0,8,0"
+                                    Margin="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}, Converter={StaticResource TopBarSearchMarginConverter}, ConverterParameter=220}"
                                     CornerRadius="12"
                                     BorderBrush="{DynamicResource Brush.InputBorder}"
                                     BorderThickness="1"
@@ -1376,7 +1471,7 @@
                                     Grid.ColumnSpan="2"
                                     Width="300"
                                     Height="40"
-                                    Margin="0,0,8,0"
+                                    Margin="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}, Converter={StaticResource TopBarSearchMarginConverter}, ConverterParameter=220}"
                                     CornerRadius="12"
                                     BorderBrush="{DynamicResource Brush.InputBorder}"
                                     BorderThickness="1"
@@ -1681,6 +1776,19 @@
                             Margin="8,0,0,0">
                     <Grid Margin="0,0,8,0"
                           VerticalAlignment="Center">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsMapSectionActive}" Value="True" />
+                                            <Condition Binding="{Binding MapSection.MapTopBar.ShowUserSelection}" Value="False" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
@@ -1759,8 +1867,20 @@
                             Margin="0,0,8,0"
                             Padding="0"
                             ToolTip="{Binding UndoToolTip}"
-                            Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding UndoCommand}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsMapSectionActive}" Value="True" />
+                                            <Condition Binding="{Binding MapSection.MapTopBar.ShowUndo}" Value="False" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
                         <TextBlock FontFamily="Segoe Fluent Icons"
                                    FontSize="16"
                                    Text="&#xE7A7;" />
@@ -1770,8 +1890,20 @@
                             Margin="0,0,8,0"
                             Padding="0"
                             ToolTip="{Binding RedoToolTip}"
-                            Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding RedoCommand}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsMapSectionActive}" Value="True" />
+                                            <Condition Binding="{Binding MapSection.MapTopBar.ShowRedo}" Value="False" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
                         <TextBlock FontFamily="Segoe Fluent Icons"
                                    FontSize="16"
                                    Text="&#xE7A6;" />

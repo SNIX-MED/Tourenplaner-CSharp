@@ -69,14 +69,20 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $title = "Release $tag"
           $notes = @"
-          - Schmalerer Pfeilbereich fuer Dropdowns mit der Standardvorlage
-          - Mehr Platz fuer den Lieferstatus und vollstaendiger Status als Tooltip im Produktdialog
+          - Fahrzeiten gezielt aktualisieren und in der Vorschau rueckgaengig machen oder wiederholen
+          - Karten-Topbar und Sidebar pro Benutzer einstellen
+          - Ladeplan-Vorschau mit Ladegewicht und Hinweis auf offene Platzierungen
+          - WEBFLEET-Versand mit Fahrerwahl und Gawela GmbH als letztem Stopp
+          - Kartenausschnitt bei der Synchronisierung beibehalten
           "@
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --repo $env:GITHUB_REPOSITORY --title $title --notes $notes --latest
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release create $tag `
+              artifacts/installer/win-x64/GAWELA-Tourenplaner-Setup.exe `
+              artifacts/installer/win-x64/update-manifest.json `
+              --repo $env:GITHUB_REPOSITORY --title $title --notes $notes --latest --verify-tag
+            exit $LASTEXITCODE
           }
 
           $assetNames = @(gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name')

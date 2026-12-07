@@ -55,7 +55,7 @@ public sealed partial class MainShellViewModel : ObservableObject
     private readonly NavigationItemViewModel _spediteurNavigationItem;
     private NavigationItemViewModel? _lastNonSettingsNavigationItem;
     private readonly HashSet<object> _activatedSections = new(ReferenceEqualityComparer.Instance);
-    private bool _isSidebarCollapsed;
+    private bool _isSidebarCollapsed = true;
     private int? _pendingTourSelectionId;
     private bool _hasPendingTourSelectionSync;
     private bool _isTourSelectionSyncRunning;
@@ -222,7 +222,7 @@ public sealed partial class MainShellViewModel : ObservableObject
         OpenSettingsCommand = new DelegateCommand(OpenSettings);
         ToggleSidebarCommand = new DelegateCommand(ToggleSidebar);
         UndoCommand = new AsyncCommand(UndoAsync, () => CanUndo);
-        RedoCommand = new AsyncCommand(RedoAsync, () => _historyService.CanRedo);
+        RedoCommand = new AsyncCommand(RedoAsync, () => CanRedo);
         _historyService.StateChanged += OnHistoryStateChanged;
         _mapSection.PropertyChanged += OnMapSectionPropertyChanged;
         _toursSection.PropertyChanged += OnToursSectionPropertyChanged;
@@ -247,17 +247,21 @@ public sealed partial class MainShellViewModel : ObservableObject
 
     public AsyncCommand RedoCommand { get; }
 
-    public bool CanUndo => CanUndoDraftRouteStopRemoval || _historyService.CanUndo;
+    public bool CanUndo => CanUndoTravelTimeRefresh || CanUndoDraftRouteStopRemoval || _historyService.CanUndo;
 
-    public bool CanRedo => _historyService.CanRedo;
+    public bool CanRedo => CanRedoTravelTimeRefresh || _historyService.CanRedo;
 
-    public string UndoToolTip => CanUndoDraftRouteStopRemoval
+    public string UndoToolTip => CanUndoTravelTimeRefresh
+        ? "Rückgängig: Fahrzeiten aktualisieren (Strg+Z)"
+        : CanUndoDraftRouteStopRemoval
         ? "Rückgängig: Stopp entfernen (Strg+Z)"
         : (CanUndo
             ? $"Rückgängig: {_historyService.UndoDescription} (Strg+Z)"
             : "Keine rückgängig zu machende Änderung (Strg+Z)");
 
-    public string RedoToolTip => CanRedo
+    public string RedoToolTip => CanRedoTravelTimeRefresh
+        ? "Wiederholen: Fahrzeiten aktualisieren (Strg+Y / Strg+Umschalt+Z)"
+        : CanRedo
         ? $"Wiederholen: {_historyService.RedoDescription} (Strg+Y / Strg+Umschalt+Z)"
         : "Keine wiederholbare Änderung (Strg+Y / Strg+Umschalt+Z)";
 
@@ -459,9 +463,15 @@ public sealed partial class MainShellViewModel : ObservableObject
 
     private void ToggleSidebar()
     {
-        if (SetProperty(ref _isSidebarCollapsed, !_isSidebarCollapsed))
+        SetSidebarCollapsed(!IsSidebarCollapsed);
+        _sidebarChangeRevision++;
+        PendingSidebarSave = SaveSidebarPreferenceAsync(CurrentUserName, IsSidebarCollapsed);
+    }
+
+    private void SetSidebarCollapsed(bool isCollapsed)
+    {
+        if (SetProperty(ref _isSidebarCollapsed, isCollapsed, nameof(IsSidebarCollapsed)))
         {
-            OnPropertyChanged(nameof(IsSidebarCollapsed));
             OnPropertyChanged(nameof(IsSidebarVisible));
             OnPropertyChanged(nameof(IsCompactSidebarVisible));
             OnPropertyChanged(nameof(SidebarColumnWidth));
@@ -483,6 +493,12 @@ public sealed partial class MainShellViewModel : ObservableObject
 
     private void OnSettingsSectionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(SettingsSectionViewModel.MapTopBar))
+        {
+            _mapSection.MapTopBar = _settingsSection.MapTopBar;
+            return;
+        }
+
         if (!ToolSettingsPropertyNames.Contains(e.PropertyName ?? string.Empty))
         {
             return;
@@ -546,6 +562,8 @@ public sealed partial class MainShellViewModel : ObservableObject
     }
 
     private bool CanUndoDraftRouteStopRemoval => IsDraftRouteUndoContext() && _mapSection.CanUndoDraftRouteStopRemoval;
+    private bool CanUndoTravelTimeRefresh => IsMapSectionActive && _mapSection.CanUndoTravelTimeRefresh;
+    private bool CanRedoTravelTimeRefresh => IsMapSectionActive && _mapSection.CanRedoTravelTimeRefresh;
 
     private void SelectNavigationItemForSection(object section)
     {
@@ -806,6 +824,8 @@ public sealed partial class MainShellViewModel : ObservableObject
 
     private async Task UndoAsync()
     {
+        if (CanUndoTravelTimeRefresh && _mapSection.TryUndoTravelTimeRefresh()) return;
+
         if (CanUndoDraftRouteStopRemoval && _mapSection.TryUndoDraftRouteStopRemoval())
         {
             RefreshUndoRedoState();
@@ -837,6 +857,8 @@ public sealed partial class MainShellViewModel : ObservableObject
 
     private async Task RedoAsync()
     {
+        if (CanRedoTravelTimeRefresh && _mapSection.TryRedoTravelTimeRefresh()) return;
+
         try
         {
             await _historyService.RedoAsync();
@@ -894,7 +916,8 @@ public sealed partial class MainShellViewModel : ObservableObject
             return;
         }
 
-        if (!string.Equals(e.PropertyName, nameof(KarteSectionViewModel.CanUndoDraftRouteStopRemoval), StringComparison.Ordinal))
+        if (e.PropertyName is not (nameof(KarteSectionViewModel.CanUndoDraftRouteStopRemoval) or
+            nameof(KarteSectionViewModel.CanUndoTravelTimeRefresh) or nameof(KarteSectionViewModel.CanRedoTravelTimeRefresh)))
         {
             return;
         }

@@ -14,6 +14,71 @@
              PreviewKeyDown="OnPreviewKeyDown">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+        <DataTemplate x:Key="LoadPlanPreviewContentTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                            ToolTip="Gesamtgewicht der Tour / verfügbare Ladekapazität">
+                    <Image Width="34" Height="34" VerticalAlignment="Center" Stretch="Uniform"
+                           SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality"
+                           Source="/Tourenplaner.CSharp.App;component/Assets/RouteOverview/Ladegewicht.png" />
+                    <TextBlock Margin="10,0,0,0" VerticalAlignment="Center"
+                               FontSize="16" FontWeight="Bold" Text="{Binding LoadWeightSummaryText}" />
+                </StackPanel>
+                <Border Grid.Column="1" Width="1" Height="44" Margin="12,0" VerticalAlignment="Center"
+                        Background="{DynamicResource Brush.BorderSoft}" />
+                <Grid Grid.Column="2" VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="44" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                        <Image x:Name="SummaryLoadPlanImage" Stretch="Uniform" HorizontalAlignment="Left">
+                            <Image.Style>
+                                <Style TargetType="Image">
+                                    <Setter Property="Source" Value="{Binding LoadPlanPreview.Image}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding DataContext.ShowTourOverviewPanel, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                            <Setter Property="Source" Value="{Binding DataContext.OverviewLoadPlanPreview.Image, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Image.Style>
+                        </Image>
+                        <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="Noch kein Ladeplan">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Source, ElementName=SummaryLoadPlanImage}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    <TextBlock Grid.Row="1" Text="Unvollständig" FontSize="11" FontWeight="SemiBold"
+                               Foreground="#92400E" ToolTip="Produkte, Packstücke oder Zusatzmaterial sind noch nicht eingeplant.">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="{Binding LoadPlanPreview.IsIncomplete, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.ShowTourOverviewPanel, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                        <Setter Property="Visibility" Value="{Binding DataContext.OverviewLoadPlanPreview.IsIncomplete, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Source, ElementName=SummaryLoadPlanImage}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Grid>
+        </DataTemplate>
         <DataTemplate x:Key="TourSummaryTilesTemplate">
             <Grid>
 
@@ -97,56 +162,28 @@
                     </Border>
                 </Grid>
                 <Grid Grid.Row="2" Margin="0,5,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border MinHeight="64" Margin="0,0,5,0" Padding="10" CornerRadius="12" Background="{DynamicResource Brush.CardSoft}" BorderBrush="{DynamicResource Brush.BorderSoft}" BorderThickness="1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="38" />
-                                <ColumnDefinition Width="1" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Image Width="40" Height="40"
-                                   VerticalAlignment="Center"
-                                   Stretch="Uniform"
-                                   SnapsToDevicePixels="True"
-                                   RenderOptions.BitmapScalingMode="HighQuality"
-                                   Source="/Tourenplaner.CSharp.App;component/Assets/RouteOverview/Warengewicht.png" />
-                            <Border Grid.Column="1" Width="1" Height="40" VerticalAlignment="Center" Background="{DynamicResource Brush.BorderSoft}" />
-                            <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Text="Gesamtgewicht" />
-                                <TextBlock Margin="0,1,0,0" FontSize="16" FontWeight="Bold" Text="{Binding TotalWeightText}" />
-                            </StackPanel>
-                        </Grid>
+                    <Border x:Name="SummaryLoadPlanPreviewReadOnly"
+                            MinHeight="74" Padding="10,5" CornerRadius="10"
+                            Background="{DynamicResource Brush.CardSoft}" BorderBrush="{DynamicResource Brush.BorderSoft}" BorderThickness="1">
+                        <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource LoadPlanPreviewContentTemplate}"
+                                          VerticalAlignment="Center" />
                     </Border>
-                    <Border Grid.Column="1" MinHeight="64" Margin="5,0,0,0" Padding="10" CornerRadius="12" Background="{DynamicResource Brush.CardSoft}" BorderBrush="{DynamicResource Brush.BorderSoft}" BorderThickness="1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="38" />
-                                <ColumnDefinition Width="1" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Image Width="34" Height="34"
-                                   VerticalAlignment="Center"
-                                   Stretch="Uniform"
-                                   SnapsToDevicePixels="True"
-                                   RenderOptions.BitmapScalingMode="HighQuality"
-                                   Source="/Tourenplaner.CSharp.App;component/Assets/RouteOverview/Ladegewicht.png" />
-                            <Border Grid.Column="1" Width="1" Height="40" VerticalAlignment="Center" Background="{DynamicResource Brush.BorderSoft}" />
-                            <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Text="Ladegewicht" />
-                                <TextBlock Margin="0,1,0,0" FontSize="16" FontWeight="Bold" Text="{Binding LoadCapacityText}" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
+                    <Button x:Name="SummaryLoadPlanPreviewButton"
+                            MinHeight="74" Padding="10,5"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                            Background="{DynamicResource Brush.CardSoft}" BorderBrush="{DynamicResource Brush.BorderSoft}"
+                            Style="{StaticResource SecondaryButtonStyle}" Visibility="Collapsed"
+                            Content="{Binding}" ContentTemplate="{StaticResource LoadPlanPreviewContentTemplate}"
+                            ToolTip="Ladeplan öffnen" AutomationProperties.Name="Ladeplan öffnen"
+                            Command="{Binding DataContext.OpenLoadPlanCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 </Grid>
             </Grid>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding DataContext.ShowTourOverviewPanel, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False">
                     <Setter TargetName="SummaryTourName" Property="Visibility" Value="Collapsed" />
                     <Setter TargetName="SummaryFirstTileRow" Property="Margin" Value="0" />
+                    <Setter TargetName="SummaryLoadPlanPreviewButton" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="SummaryLoadPlanPreviewReadOnly" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -992,160 +1029,13 @@
                         BorderThickness="0">
                     <Grid>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <Border Grid.Row="1" Margin="0,0,0,10" Style="{StaticResource FlatCardStyle}" Padding="10">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0"
-                                        Margin="0,0,8,0"
-                                        Command="{Binding PreviousTourCommand}"
-                                        ToolTip="Vorherige Tour">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource DetailsHeaderToggleButtonStyle}">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ShowRouteStopsPanel}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                    <TextBlock FontFamily="Segoe MDL2 Assets"
-                                               FontSize="14"
-                                               Text="&#xE76B;" />
-                                </Button>
-                                <TextBlock Grid.Column="1"
-                                           VerticalAlignment="Center"
-                                           FontSize="19"
-                                           FontWeight="SemiBold"
-                                           Margin="2,0,0,0"
-                                           Text="Routen&#xFC;bersicht">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ShowTourOverviewPanel}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <Grid Grid.Column="1"
-                                      VerticalAlignment="Center"
-                                      HorizontalAlignment="Stretch">
-                                    <Grid.Style>
-                                        <Style TargetType="Grid">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ShowRouteStopsPanel}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Grid.Style>
-                                    <TextBlock Margin="2,0,0,0"
-                                               VerticalAlignment="Center"
-                                               HorizontalAlignment="Center"
-                                               FontSize="19"
-                                               FontWeight="SemiBold"
-                                               TextTrimming="CharacterEllipsis"
-                                               Text="{Binding CurrentStopViewTourName}" />
-                                </Grid>
-                                <Button Grid.Column="2"
-                                        Margin="8,0,10,0"
-                                        Command="{Binding NextTourCommand}"
-                                        ToolTip="Nächste Tour">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource DetailsHeaderToggleButtonStyle}">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ShowRouteStopsPanel}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                    <TextBlock FontFamily="Segoe MDL2 Assets"
-                                               FontSize="14"
-                                               Text="&#xE76C;" />
-                                </Button>
-                                <Button Grid.Column="3"
-                                        Margin="10,0,0,0"
-                                        Command="{Binding LeaveSelectedTourCommand}"
-                                        ToolTip="Tour schließen"
-                                        >
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource DetailsHeaderToggleButtonStyle}">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ShowTourOverviewPanel}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                    <TextBlock Style="{StaticResource MapActionGlyphStyle}"
-                                               Text="&#xE700;" />
-                                </Button>
-                                <Button Grid.Column="4"
-                                        Margin="8,0,0,0"
-                                        Command="{Binding DeleteSelectedTourCommand}"
-                                        ToolTip="Tour löschen"
-                                        Style="{StaticResource DetailsHeaderToggleButtonStyle}">
-                                    <TextBlock Style="{StaticResource MapActionGlyphStyle}"
-                                               Text="&#xE74D;" />
-                                </Button>
-                                <Button Grid.Column="5"
-                                        Margin="8,0,0,0"
-                                        Command="{Binding OpenSelectedTourOverviewCommand}"
-                                        ToolTip="Tour auf Karte anzeigen">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource DetailsHeaderToggleButtonStyle}">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ShowRouteStopsPanel}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                    <TextBlock FontFamily="Segoe MDL2 Assets"
-                                               FontSize="16"
-                                               FontWeight="Normal"
-                                               Foreground="{DynamicResource Brush.TextPrimary}"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center"
-                                               Text="&#xE7B3;" />
-                                </Button>
-                                <Button Grid.Column="6"
-                                        Margin="8,0,0,0"
-                                        Command="{Binding StartSelectedTourEditingCommand}"
-                                        ToolTip="{Binding StartTourEditingToolTip}"
-                                        ToolTipService.ShowOnDisabled="True"
-                                        Style="{StaticResource DetailsHeaderToggleButtonStyle}">
-                                    <TextBlock Style="{StaticResource MapActionGlyphStyle}"
-                                               Text="&#xE70F;" />
-                                </Button>
-                            </Grid>
-                        </Border>
 
-                        <Border Grid.Row="2"
+                        <Border Grid.Row="0"
                                 BorderBrush="{DynamicResource Brush.BorderSoft}"
                                 BorderThickness="1"
                                 CornerRadius="14"
@@ -1490,7 +1380,9 @@
                                                                         <Setter Property="Background" Value="#F2F9FF" />
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding IsCompanyAnchor}" Value="True">
-                                                                        <Setter Property="Padding" Value="4,2" />
+                                                                        <Setter Property="Height" Value="30" />
+                                                                        <Setter Property="Padding" Value="4,0" />
+                                                                        <Setter Property="MinHeight" Value="0" />
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding IsArchivedOrder}" Value="True">
                                                                         <Setter Property="Opacity" Value="0.48" />
@@ -1589,6 +1481,7 @@
                                                                         <Style.Triggers>
                                                                             <DataTrigger Binding="{Binding IsCompanyAnchor}" Value="True">
                                                                                 <Setter Property="Margin" Value="2,0,4,0" />
+                                                                            <Setter Property="VerticalAlignment" Value="Center" />
                                                                             </DataTrigger>
                                                                         </Style.Triggers>
                                                                     </Style>
@@ -1596,7 +1489,8 @@
                                                                 <DockPanel>
                                                                     <Button DockPanel.Dock="Right"
                                                                             Width="28"
-                                                                            Height="28"
+                                                                            Height="22"
+                                                                            MinHeight="0"
                                                                             Margin="8,0,0,0"
                                                                             Padding="0"
                                                                             Background="Transparent"
@@ -1638,6 +1532,7 @@
                                                                     <TextBlock Text="{Binding DisplayNameWithOrder}"
                                                                                FontSize="17"
                                                                                FontWeight="SemiBold"
+                                                                               VerticalAlignment="Center"
                                                                                Foreground="{DynamicResource Brush.TextPrimary}">
                                                                         <TextBlock.Style>
                                                                             <Style TargetType="TextBlock">
@@ -1743,7 +1638,17 @@
                                                                         </Style>
                                                                     </TextBlock.Style>
                                                                 </TextBlock>
-                                                                <TextBlock Text="{Binding ScheduleConflictText}" Foreground="#B91C1C" FontSize="11" TextWrapping="Wrap" MaxWidth="220" />
+                                                                <TextBlock Text="{Binding ScheduleConflictText}" Foreground="#B91C1C" FontSize="11" TextWrapping="Wrap" MaxWidth="220">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsCompanyAnchor}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
                                                                 <TextBlock Text="{Binding EtaRangeText}"
                                                                            HorizontalAlignment="Right"
                                                                            FontSize="11"
@@ -2078,7 +1983,7 @@
                             </Grid>
                         </Border>
 
-                        <Border Grid.Row="3"
+                        <Border Grid.Row="1"
                                 Margin="0,10,0,0"
                                 Padding="10">
                             <Border.Style>
@@ -2097,9 +2002,9 @@
                             <ContentControl Content="{Binding SelectedTourOverviewItem}" ContentTemplate="{StaticResource TourSummaryTilesTemplate}" />
                         </Border>
 
-                        <Border Grid.Row="3" Margin="0,10,0,8" Padding="10">
+                        <Border Grid.Row="1" Margin="0,10,0,0">
                             <Border.Style>
-                                <Style TargetType="Border" BasedOn="{StaticResource SoftCardStyle}">
+                                <Style TargetType="Border">
                                     <Setter Property="Visibility" Value="Visible" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding ShowTourOverviewPanel}" Value="True">
@@ -2109,7 +2014,7 @@
                                 </Style>
                             </Border.Style>
                             <StackPanel>
-                                <ContentControl Content="{Binding LoadedTourSummary}" ContentTemplate="{StaticResource TourSummaryTilesTemplate}" Margin="0,0,0,6">
+                                <ContentControl Content="{Binding LoadedTourSummary}" ContentTemplate="{StaticResource TourSummaryTilesTemplate}">
                                     <ContentControl.Style>
                                         <Style TargetType="ContentControl">
                                             <Style.Triggers>
@@ -2151,7 +2056,7 @@
                             </StackPanel>
                         </Border>
 
-                        <Grid Grid.Row="5" Margin="0,10,0,0">
+                        <Grid Grid.Row="2" Margin="0,10,0,0">
                             <Grid.Style>
                                 <Style TargetType="Grid">
                                     <Style.Triggers>
@@ -2235,35 +2140,17 @@
                               MouseDoubleClick="OnMainSplitterMouseDoubleClick"
                               Background="{DynamicResource Brush.BorderSoft}" />
 
-                <Border Grid.Column="2" Padding="4" Margin="4,0,4,0">
-                    <Border.Style>
-                        <Style TargetType="Border" BasedOn="{StaticResource FlatCardStyle}">
-                            <Setter Property="Effect" Value="{x:Null}" />
-                        </Style>
-                    </Border.Style>
-                    <Border BorderBrush="{DynamicResource Brush.BorderSoft}"
-                            BorderThickness="1"
-                            CornerRadius="14"
-                            Background="{DynamicResource Brush.Card}"
-                            ClipToBounds="True"
-                            SnapsToDevicePixels="True"
-                            UseLayoutRounding="True">
-                        <Grid>
-                            <wv2:WebView2 x:Name="MapWebView"
-                                          Margin="0"
-                                          UseLayoutRounding="True"
-                                          SnapsToDevicePixels="True" />
-                            <TextBlock x:Name="MapFallbackNotice"
-
-                                       Margin="16"
-                                       VerticalAlignment="Top"
-                                       Foreground="{DynamicResource Brush.TextMuted}"
-                                       TextWrapping="Wrap"
-                                       Visibility="Collapsed"
-                                       Text="Karte nicht verfügbar. Der Workflow bleibt über die Liste nutzbar." />
-                        </Grid>
-                    </Border>
-                </Border>
+                <Grid Grid.Column="2" Margin="4,0,4,0"
+                      ClipToBounds="True" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                    <wv2:WebView2 x:Name="MapWebView" />
+                    <TextBlock x:Name="MapFallbackNotice"
+                               Margin="16"
+                               VerticalAlignment="Top"
+                               Foreground="{DynamicResource Brush.TextMuted}"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed"
+                               Text="Karte nicht verfügbar. Der Workflow bleibt über die Liste nutzbar." />
+                </Grid>
 
                 <GridSplitter Grid.Column="3"
                               Width="6"

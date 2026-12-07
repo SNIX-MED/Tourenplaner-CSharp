@@ -70,7 +70,7 @@ public sealed partial class KarteSectionViewModel
         var vehicle = new Vehicle { Id = driver.Id, Name = driver.DisplayName, WebfleetObjectUid = driver.WebfleetObjectUid, WebfleetObjectNumber = driver.WebfleetObjectNumber };
         var currentOrders = await _orderRepository.GetAllAsync(cancellationToken);
         var destinationsBeforeConfirmation = TourAddressReviewService.DestinationSnapshot([tour], currentOrders);
-        var dispatch = new WebfleetTourDispatchService(currentOrders);
+        var dispatch = new WebfleetTourDispatchService(currentOrders, _companyLocation);
         var errors = dispatch.Validate(tour, vehicle);
         if (errors.Count > 0)
         {
@@ -112,7 +112,7 @@ public sealed partial class KarteSectionViewModel
                 "WEBFLEET-Versand prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        dispatch = new WebfleetTourDispatchService(currentOrders);
+        dispatch = new WebfleetTourDispatchService(currentOrders, _companyLocation);
         errors = dispatch.Validate(tour, vehicle);
         if (errors.Count > 0)
         {
