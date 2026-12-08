@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Windows.Input;
@@ -92,6 +92,11 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         NextRangeCommand = new DelegateCommand(ShowNextRange);
         PreviousWeekRangeCommand = new DelegateCommand(ShowPreviousWeekRange, CanShowPreviousWeekRange);
         NextWeekRangeCommand = new DelegateCommand(ShowNextWeekRange, CanShowNextWeekRange);
+        TodayCommand = new DelegateCommand(() =>
+        {
+            SetUpcomingWeekStart(DateTime.Today);
+            SelectDayByDate(DateTime.Today);
+        });
         RefreshCommand = new AsyncCommand(RefreshAsync);
         OpenSelectedTourCommand = new AsyncCommand(OpenSelectedTourAsync, () => SelectedDayTour is not null);
         DeleteSelectedTourCommand = new AsyncCommand(DeleteSelectedTourAsync, () => SelectedDayTour is not null);
@@ -106,7 +111,23 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
     public ObservableCollection<CalendarManualEntryItem> SelectedDayManualEntries { get; } = [];
 
     public ObservableCollection<UpcomingDayCardItem> UpcomingDayCards { get; } = [];
-    public ObservableCollection<StartWeekGroupItem> UpcomingWeeks { get; } = [];
+    public ObservableCollection<CalendarWeekItem> UpcomingWeeks { get; } = [];
+    public ObservableCollection<CalendarMonthOption> NavigationMonths { get; } = [];
+    internal Func<CalendarResourceAbsence, ResourceUnavailabilityPeriod, Task<string?>>? SaveResourceAbsenceAsync { get; set; }
+
+    public DateTime? NavigationMonth
+    {
+        get
+        {
+            var endOfWeek = _upcomingWeeksStartDate.AddDays(6);
+            return new DateTime(endOfWeek.Year, endOfWeek.Month, 1);
+        }
+        set
+        {
+            if (value is DateTime month && month != NavigationMonth)
+                SetUpcomingWeekStart(month);
+        }
+    }
 
     public ICommand PreviousRangeCommand { get; }
 
@@ -120,6 +141,7 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
     public ICommand PreviousWeekRangeCommand { get; }
 
     public ICommand NextWeekRangeCommand { get; }
+    public ICommand TodayCommand { get; }
 
     public IReadOnlyList<string> ManualEntryColorOptions { get; } =
     [
@@ -254,9 +276,10 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         string? title,
         string? description,
         string? colorHex,
-        bool showInMapTab = false)
+        bool showInMapTab = false,
+        string? endTime = null)
     {
-        var validation = ValidateManualEntryInput(time, title);
+        var validation = ValidateManualEntryInput(time, endTime, title);
         if (!validation.Success)
         {
             return ManualEntrySaveResult.Fail(validation.Message);
@@ -267,6 +290,7 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             Id = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture),
             Date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             Time = validation.NormalizedTime,
+            EndTime = (endTime ?? string.Empty).Trim(),
             Title = validation.NormalizedTitle,
             Description = (description ?? string.Empty).Trim(),
             ColorHex = NormalizeHexColor(colorHex, DefaultManualEntryColor),
@@ -291,7 +315,8 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         string? title,
         string? description,
         string? colorHex,
-        bool showInMapTab = false)
+        bool showInMapTab = false,
+        string? endTime = null)
     {
         var normalizedId = (entryId ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(normalizedId))
@@ -305,7 +330,7 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             return ManualEntrySaveResult.Fail("Manueller Eintrag konnte nicht gefunden werden.");
         }
 
-        var validation = ValidateManualEntryInput(time, title);
+        var validation = ValidateManualEntryInput(time, endTime, title);
         if (!validation.Success)
         {
             return ManualEntrySaveResult.Fail(validation.Message);
@@ -313,6 +338,7 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
 
         existing.Date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         existing.Time = validation.NormalizedTime;
+        existing.EndTime = (endTime ?? string.Empty).Trim();
         existing.Title = validation.NormalizedTitle;
         existing.Description = (description ?? string.Empty).Trim();
         existing.ColorHex = NormalizeHexColor(colorHex, DefaultManualEntryColor);
@@ -382,109 +408,27 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             .Where(x => ParseManualEntryDate(x.Date)?.Date == date.Date)
             .Select(x =>
             {
-                var hasTime = TryNormalizeManualTime(x.Time, out var normalizedTime);
+                TryNormalizeManualTime(x.Time, out var normalizedTime);
                 return new
                 {
                     Entry = x,
-                    HasTime = hasTime,
-                    Time = hasTime ? normalizedTime : string.Empty
+                    Time = normalizedTime
                 };
             })
-            .OrderBy(x => x.HasTime ? ParseStartTimeMinutes(x.Time) : int.MaxValue)
+            .OrderBy(x => ParseStartTimeMinutes(string.IsNullOrEmpty(x.Time) ? x.Entry.EndTime : x.Time))
             .ThenBy(x => x.Entry.Title, StringComparer.OrdinalIgnoreCase)
             .Select(x => new CalendarManualEntryEditItem
             {
                 Id = (x.Entry.Id ?? string.Empty).Trim(),
                 Date = ParseManualEntryDate(x.Entry.Date) ?? date.Date,
                 Time = x.Time,
+                EndTime = (x.Entry.EndTime ?? string.Empty).Trim(),
                 Title = (x.Entry.Title ?? string.Empty).Trim(),
                 Description = (x.Entry.Description ?? string.Empty).Trim(),
                 ColorHex = NormalizeHexColor(x.Entry.ColorHex, DefaultManualEntryColor),
                 ShowInMapTab = x.Entry.ShowInMapTab
             })
             .ToList();
-    }
-
-    public IReadOnlyList<CalendarTourDayListItem> GetToursForDate(DateTime date)
-    {
-        return _allTours
-            .Where(t => ParseTourDate(t.Date)?.Date == date.Date)
-            .OrderBy(t => ParseStartTimeMinutes(t.StartTime))
-            .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(t =>
-            {
-                var normalizedTime = NormalizeStartTime(t.StartTime);
-                var normalizedName = string.IsNullOrWhiteSpace(t.Name)
-                    ? $"Tour {t.Id.ToString(CultureInfo.InvariantCulture)}"
-                    : t.Name.Trim();
-                return new CalendarTourDayListItem
-                {
-                    TourId = t.Id,
-                    Date = date.Date,
-                    Time = normalizedTime == "--:--" ? string.Empty : normalizedTime,
-                    Name = normalizedName,
-                    Summary = BuildTourSummary(t, includeName: false)
-                };
-            })
-            .ToList();
-    }
-
-    public IReadOnlyList<CalendarResourceAbsenceDayListItem> GetResourceAbsencesForDate(DateTime date)
-    {
-        var items = new List<CalendarResourceAbsenceDayListItem>();
-        foreach (var employee in _employees.Where(x => !x.IsDeleted))
-        {
-            AddResourceAbsences(items, employee.UnavailabilityPeriods, date, employee.DisplayName, "Mitarbeiter abwesend", "#DC2626");
-        }
-        foreach (var vehicle in _vehicles.Where(x => !x.IsDeleted))
-        {
-            AddResourceAbsences(items, vehicle.UnavailabilityPeriods, date, vehicle.Name, "Fahrzeug nicht verfügbar", "#F97316");
-        }
-        foreach (var trailer in _trailers.Where(x => !x.IsDeleted))
-        {
-            AddResourceAbsences(items, trailer.UnavailabilityPeriods, date, trailer.Name, "Anhänger nicht verfügbar", "#F97316");
-        }
-
-        return items
-            .OrderBy(x => string.IsNullOrWhiteSpace(x.StartTime) ? 0 : ParseStartTimeMinutes(x.StartTime))
-            .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    private static void AddResourceAbsences(
-        ICollection<CalendarResourceAbsenceDayListItem> items,
-        IEnumerable<ResourceUnavailabilityPeriod>? periods,
-        DateTime date,
-        string name,
-        string kindLabel,
-        string colorHex)
-    {
-        var day = DateOnly.FromDateTime(date);
-        foreach (var period in periods ?? [])
-        {
-            var start = ResourceAvailabilityService.ParseDate(period.StartDate);
-            var end = ResourceAvailabilityService.ParseDate(period.EndDate);
-            if (!start.HasValue || !end.HasValue || day < start.Value || day > end.Value) continue;
-
-            var startTime = day == start.Value ? (period.StartTime ?? string.Empty).Trim() : string.Empty;
-            var endTime = day == end.Value ? (period.EndTime ?? string.Empty).Trim() : string.Empty;
-            var timeText = startTime.Length > 0 && endTime.Length > 0
-                ? $"{startTime} – {endTime}"
-                : startTime.Length > 0
-                    ? $"ab {startTime}"
-                    : endTime.Length > 0
-                        ? $"bis {endTime}"
-                        : "ganztägig";
-            items.Add(new CalendarResourceAbsenceDayListItem
-            {
-                Name = name,
-                StartTime = startTime,
-                TimeText = timeText,
-                Note = (period.Note ?? string.Empty).Trim(),
-                KindLabel = kindLabel,
-                ColorHex = colorHex
-            });
-        }
     }
 
     private void ShowPreviousRange()
@@ -503,23 +447,13 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
 
     private bool CanShowNextWeekRange() => _upcomingWeeksStartDate < _upcomingWeeksMaxStartDate;
 
-    private void ShowPreviousWeekRange()
-    {
-        var next = ClampUpcomingWeekStart(_upcomingWeeksStartDate.AddDays(-7));
-        if (next == _upcomingWeeksStartDate)
-        {
-            return;
-        }
+    private void ShowPreviousWeekRange() => SetUpcomingWeekStart(_upcomingWeeksStartDate.AddDays(-7));
 
-        _upcomingWeeksStartDate = next;
-        BuildUpcomingCards();
-        SyncSelectedUpcomingCardFromSelectedDay();
-        RaiseWeekRangeCommandStates();
-    }
+    private void ShowNextWeekRange() => SetUpcomingWeekStart(_upcomingWeeksStartDate.AddDays(7));
 
-    private void ShowNextWeekRange()
+    private void SetUpcomingWeekStart(DateTime date)
     {
-        var next = ClampUpcomingWeekStart(_upcomingWeeksStartDate.AddDays(7));
+        var next = ClampUpcomingWeekStart(date);
         if (next == _upcomingWeeksStartDate)
         {
             return;
@@ -640,12 +574,23 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
 
     private void BuildUpcomingCards()
     {
+        var firstWeekEnd = _upcomingWeeksMinStartDate.AddDays(6);
+        var firstMonth = new DateTime(firstWeekEnd.Year, firstWeekEnd.Month, 1);
+        var lastWeekEnd = _upcomingWeeksMaxStartDate.AddDays(6);
+        var lastMonth = new DateTime(lastWeekEnd.Year, lastWeekEnd.Month, 1);
+        if (NavigationMonths.Count == 0 || NavigationMonths[0].Start != firstMonth || NavigationMonths[^1].Start != lastMonth)
+        {
+            NavigationMonths.Clear();
+            for (var month = firstMonth; month <= lastMonth; month = month.AddMonths(1))
+                NavigationMonths.Add(new CalendarMonthOption(month, month.ToString("MMMM yyyy", UiCulture)));
+        }
+        OnPropertyChanged(nameof(NavigationMonth));
         UpcomingDayCards.Clear();
         UpcomingWeeks.Clear();
 
         var previewStartDate = _upcomingWeeksStartDate.Date;
 
-        StartWeekGroupItem? currentWeek = null;
+        CalendarWeekItem? currentWeek = null;
         for (var i = 0; i < PreviewWeekCount * 7; i++)
         {
             var date = previewStartDate.AddDays(i).Date;
@@ -659,7 +604,8 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             var card = new UpcomingDayCardItem
             {
                 Date = date,
-                DateText = $"{weekdayShort} {date:dd.MM.yyyy}",
+                DateText = $"{weekdayShort} {date:dd.MM.}",
+                AgendaEntries = dayEntries,
                 TourCountText = $"{dayEntries.Count} Eintrag/Einträge",
                 SummaryText = dayEntries.Count == 0
                     ? string.Empty
@@ -676,17 +622,13 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             ApplyDayLoadAppearance(card, assignedPeopleCount);
             UpcomingDayCards.Add(card);
 
-            var weekLabel = BuildWeekLabel(date);
-            if (currentWeek is null || !string.Equals(currentWeek.Label, weekLabel, StringComparison.Ordinal))
+            if (i % 7 == 0)
             {
-                currentWeek = new StartWeekGroupItem
-                {
-                    Label = weekLabel
-                };
+                currentWeek = new CalendarWeekItem(date);
                 UpcomingWeeks.Add(currentWeek);
             }
 
-            currentWeek.Days.Add(card);
+            currentWeek!.Days.Add(card);
         }
     }
 
@@ -740,7 +682,6 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
 
         foreach (var tour in dayTours)
         {
-            var stops = BuildTourStopCards(tour);
             SelectedDayTours.Add(new CalendarTourItem
             {
                 TourId = tour.Id,
@@ -748,8 +689,7 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
                 Name = tour.Name,
                 StartTime = NormalizeStartTime(tour.StartTime),
                 StopCount = tour.Stops.Count(IsCalendarStop),
-                Summary = BuildTourSummary(tour, includeName: false),
-                Stops = stops
+                Summary = BuildTourSummary(tour, includeName: false)
             });
         }
 
@@ -757,21 +697,20 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             .Where(x => ParseManualEntryDate(x.Date)?.Date == selectedDate)
             .Select(x =>
             {
-                var hasTime = TryNormalizeManualTime(x.Time, out var normalizedTime);
+                TryNormalizeManualTime(x.Time, out var normalizedTime);
                 return new
                 {
                     Entry = x,
-                    HasTime = hasTime,
-                    Time = hasTime ? normalizedTime : string.Empty
+                    Time = normalizedTime
                 };
             })
-            .OrderBy(x => x.HasTime ? ParseStartTimeMinutes(x.Time) : int.MaxValue)
+            .OrderBy(x => ParseStartTimeMinutes(string.IsNullOrEmpty(x.Time) ? x.Entry.EndTime : x.Time))
             .ThenBy(x => x.Entry.Title, StringComparer.OrdinalIgnoreCase)
             .Select(x => new CalendarManualEntryItem
             {
                 EntryId = x.Entry.Id,
-                TimeText = x.HasTime ? x.Time : string.Empty,
-                HasTime = x.HasTime,
+                TimeText = CalendarManualEntry.FormatTimeRange(x.Time, x.Entry.EndTime),
+                HasTime = !string.IsNullOrEmpty(x.Time) || !string.IsNullOrWhiteSpace(x.Entry.EndTime),
                 Title = x.Entry.Title,
                 Description = x.Entry.Description,
                 ColorHex = NormalizeHexColor(x.Entry.ColorHex, "#7DD3FC")
@@ -988,7 +927,20 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         return false;
     }
 
-    private static ManualEntryValidationResult ValidateManualEntryInput(string? time, string? title)
+    internal static string? GetManualEntryTimeError(string? time, string? endTime)
+    {
+        var start = (time ?? string.Empty).Trim();
+        var end = (endTime ?? string.Empty).Trim();
+        var hasStart = TimeOnly.TryParseExact(start, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var startTime);
+        var hasEnd = TimeOnly.TryParseExact(end, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedEndTime);
+        if ((!hasStart && start.Length > 0) || (!hasEnd && end.Length > 0))
+            return "Bitte die Uhrzeiten im Format HH:mm eingeben (z. B. 08:30).";
+        if (hasStart && hasEnd && parsedEndTime < startTime)
+            return "Die Bis-Zeit darf nicht vor der Von-Zeit liegen.";
+        return null;
+    }
+
+    private static ManualEntryValidationResult ValidateManualEntryInput(string? time, string? endTime, string? title)
     {
         var normalizedTitle = (title ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(normalizedTitle))
@@ -996,12 +948,12 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             return ManualEntryValidationResult.Fail("Bitte einen Titel für den manuellen Eintrag eingeben.");
         }
 
-        if (!TryNormalizeManualTime(time, out var normalizedTime))
+        if (GetManualEntryTimeError(time, endTime) is { } timeError)
         {
-            return ManualEntryValidationResult.Fail("Zeitformat ungültig. Bitte HH:mm verwenden (z. B. 08:30).");
+            return ManualEntryValidationResult.Fail(timeError);
         }
 
-        return ManualEntryValidationResult.Ok(normalizedTitle, normalizedTime);
+        return ManualEntryValidationResult.Ok(normalizedTitle, (time ?? string.Empty).Trim());
     }
 
     private List<CalendarAgendaEntry> BuildAgendaEntriesForDate(DateTime date)
@@ -1015,11 +967,15 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             var startTime = NormalizeStartTime(tour.StartTime);
             var title = string.IsNullOrWhiteSpace(tour.Name)
                 ? $"Tour {tour.Id.ToString(CultureInfo.InvariantCulture)}"
-                : tour.Name.Trim();
+                : $"Tour {tour.Name.Trim()}";
             var stopCount = tour.Stops.Count(IsCalendarStop);
             var peopleCount = GetAssignedPeopleCount(tour);
             entries.Add(new CalendarAgendaEntry
             {
+                TourId = tour.Id,
+                StopCount = stopCount,
+                IsFull = tour.IsFull,
+                IsFixed = tour.IsManuallyFixed,
                 IsManual = false,
                 TimeText = startTime,
                 Title = title,
@@ -1032,29 +988,31 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         foreach (var manualEntry in _manualEntries
                      .Where(x => ParseManualEntryDate(x.Date)?.Date == date.Date))
         {
-            var hasTime = TryNormalizeManualTime(manualEntry.Time, out var normalizedTime);
+            TryNormalizeManualTime(manualEntry.Time, out var normalizedTime);
+            var timeText = CalendarManualEntry.FormatTimeRange(normalizedTime, manualEntry.EndTime);
             entries.Add(new CalendarAgendaEntry
             {
                 IsManual = true,
-                TimeText = hasTime ? normalizedTime : "--:--",
+                ManualEntryId = manualEntry.Id,
+                TimeText = timeText,
                 Title = string.IsNullOrWhiteSpace(manualEntry.Title) ? "(Ohne Titel)" : manualEntry.Title.Trim(),
                 Description = (manualEntry.Description ?? string.Empty).Trim(),
                 ColorHex = NormalizeHexColor(manualEntry.ColorHex, "#7DD3FC"),
-                SortTimeMinutes = hasTime ? ParseStartTimeMinutes(normalizedTime) : int.MaxValue
+                SortTimeMinutes = ParseStartTimeMinutes(string.IsNullOrEmpty(normalizedTime) ? manualEntry.EndTime : normalizedTime)
             });
         }
 
         foreach (var employee in _employees.Where(x => !x.IsDeleted))
         {
-            AddUnavailabilityEntries(entries, employee.UnavailabilityPeriods, date, $"Abwesend: {employee.DisplayName}", "#DC2626");
+            AddUnavailabilityEntries(entries, employee.UnavailabilityPeriods, date, $"Abwesend: {employee.DisplayName}", "#DC2626", employee.Id, CalendarResourceKind.Employee);
         }
         foreach (var vehicle in _vehicles.Where(x => !x.IsDeleted))
         {
-            AddUnavailabilityEntries(entries, vehicle.UnavailabilityPeriods, date, $"Ausfall: {vehicle.Name}", "#F97316");
+            AddUnavailabilityEntries(entries, vehicle.UnavailabilityPeriods, date, $"Ausfall: {vehicle.Name}", "#F97316", vehicle.Id, CalendarResourceKind.Vehicle);
         }
         foreach (var trailer in _trailers.Where(x => !x.IsDeleted))
         {
-            AddUnavailabilityEntries(entries, trailer.UnavailabilityPeriods, date, $"Ausfall: {trailer.Name}", "#F97316");
+            AddUnavailabilityEntries(entries, trailer.UnavailabilityPeriods, date, $"Ausfall: {trailer.Name}", "#F97316", trailer.Id, CalendarResourceKind.Trailer);
         }
 
         return entries
@@ -1069,7 +1027,9 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         IEnumerable<ResourceUnavailabilityPeriod>? periods,
         DateTime date,
         string title,
-        string color)
+        string color,
+        string resourceId,
+        CalendarResourceKind kind)
     {
         var day = DateOnly.FromDateTime(date);
         foreach (var period in periods ?? [])
@@ -1077,17 +1037,18 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             var start = ResourceAvailabilityService.ParseDate(period.StartDate);
             var end = ResourceAvailabilityService.ParseDate(period.EndDate);
             if (!start.HasValue || !end.HasValue || day < start.Value || day > end.Value) continue;
-            var time = day == start.Value && !string.IsNullOrWhiteSpace(period.StartTime)
-                ? period.StartTime.Trim()
-                : string.Empty;
+            var startTime = day == start.Value ? (period.StartTime ?? string.Empty).Trim() : string.Empty;
+            var endTime = day == end.Value ? (period.EndTime ?? string.Empty).Trim() : string.Empty;
+            var timeText = CalendarManualEntry.FormatTimeRange(startTime, endTime);
             entries.Add(new CalendarAgendaEntry
             {
+                ResourceAbsence = new CalendarResourceAbsence(kind, resourceId, period),
                 IsManual = false,
-                TimeText = string.IsNullOrWhiteSpace(time) ? "ganztägig" : time,
+                TimeText = timeText.Length == 0 ? "ganztägig" : timeText,
                 Title = title,
                 Description = (period.Note ?? string.Empty).Trim(),
                 ColorHex = color,
-                SortTimeMinutes = string.IsNullOrWhiteSpace(time) ? 0 : ParseStartTimeMinutes(time)
+                SortTimeMinutes = startTime.Length == 0 ? 0 : ParseStartTimeMinutes(startTime)
             });
         }
     }
@@ -1101,213 +1062,9 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         return $"{lead} ({stopCount} Stopps)";
     }
 
-    private List<CalendarTourStopCardItem> BuildTourStopCards(TourRecord tour)
-    {
-        var cards = new List<CalendarTourStopCardItem>();
-        var letterIndex = 1;
-        foreach (var stop in tour.Stops
-                     .Where(IsCalendarStop)
-                     .OrderBy(s => s.Order))
-        {
-            var stopLabel = ToStopLetter(letterIndex);
-            letterIndex++;
-
-            var order = ResolveOrderForStop(stop, tour.Id);
-            cards.Add(new CalendarTourStopCardItem
-            {
-                StopLetter = stopLabel,
-                OrderId = ResolveOrderId(order, stop),
-                OrderAddress = FormatOrderAddress(order, stop),
-                DeliveryAddress = FormatDeliveryAddress(order, stop),
-                ProductLines = BuildProductLines(order, stop, tour.Id.ToString()),
-                WeightText = BuildWeightText(order, stop, tour.Id.ToString())
-            });
-        }
-
-        return cards;
-    }
-
     private static bool IsCalendarStop(TourStopRecord stop)
     {
         return !TourStopIdentity.IsCompanyStop(stop) && !TourStopIdentity.IsPauseStop(stop);
-    }
-
-    private Order? ResolveOrderForStop(TourStopRecord stop, int tourId)
-    {
-        var byNumber = (stop.Auftragsnummer ?? string.Empty).Trim();
-        if (!string.IsNullOrWhiteSpace(byNumber))
-        {
-            var byId = _allOrders.FirstOrDefault(o => string.Equals(o.Id, byNumber, StringComparison.OrdinalIgnoreCase));
-            if (byId is not null)
-            {
-                return byId;
-            }
-        }
-
-        var byStopId = (stop.Id ?? string.Empty).Trim();
-        if (!string.IsNullOrWhiteSpace(byStopId))
-        {
-            var byId = _allOrders.FirstOrDefault(o => string.Equals(o.Id, byStopId, StringComparison.OrdinalIgnoreCase));
-            if (byId is not null)
-            {
-                return byId;
-            }
-        }
-
-        var tourKey = tourId.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrWhiteSpace(byNumber))
-        {
-            return _allOrders.FirstOrDefault(o =>
-                string.Equals(o.AssignedTourId, tourKey, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(o.Id, byNumber, StringComparison.OrdinalIgnoreCase));
-        }
-
-        return null;
-    }
-
-    private static string FormatOrderAddress(Order? order, TourStopRecord stop)
-    {
-        if (order is not null)
-        {
-            var line = string.Join(", ", new[]
-            {
-                (order.OrderAddress?.Name ?? string.Empty).Trim(),
-                BuildStreetLine(order.OrderAddress?.Street, order.OrderAddress?.HouseNumber),
-                string.Join(" ", new[]
-                {
-                    (order.OrderAddress?.PostalCode ?? string.Empty).Trim(),
-                    (order.OrderAddress?.City ?? string.Empty).Trim()
-                }.Where(x => !string.IsNullOrWhiteSpace(x)))
-            }.Where(x => !string.IsNullOrWhiteSpace(x)));
-
-            if (!string.IsNullOrWhiteSpace(line))
-            {
-                return line;
-            }
-        }
-
-        return string.IsNullOrWhiteSpace(stop.Auftragsnummer) ? "-" : $"Auftrag {stop.Auftragsnummer}";
-    }
-
-    private static string FormatDeliveryAddress(Order? order, TourStopRecord stop)
-    {
-        if (order is not null)
-        {
-            var line = string.Join(", ", new[]
-            {
-                (order.DeliveryAddress?.Name ?? string.Empty).Trim(),
-                BuildStreetLine(order.DeliveryAddress?.Street, order.DeliveryAddress?.HouseNumber),
-                string.Join(" ", new[]
-                {
-                    (order.DeliveryAddress?.PostalCode ?? string.Empty).Trim(),
-                    (order.DeliveryAddress?.City ?? string.Empty).Trim()
-                }.Where(x => !string.IsNullOrWhiteSpace(x)))
-            }.Where(x => !string.IsNullOrWhiteSpace(x)));
-
-            if (!string.IsNullOrWhiteSpace(line))
-            {
-                return line;
-            }
-        }
-
-        return (stop.Address ?? string.Empty).Trim();
-    }
-
-    private static string BuildStreetLine(string? street, string? houseNumber)
-    {
-        return string.Join(" ", new[]
-        {
-            (street ?? string.Empty).Trim(),
-            (houseNumber ?? string.Empty).Trim()
-        }.Where(x => !string.IsNullOrWhiteSpace(x)));
-    }
-
-    private static List<string> BuildProductLines(Order? order, TourStopRecord stop, string? tourId = null)
-    {
-        if (order?.Products is not null && order.Products.Count > 0)
-        {
-            return OrderDeliveryWeightService.ResolveStopProducts(order, stop.DeliveryId, tourId)
-                .Select(p =>
-                {
-                    var name = (p.Name ?? string.Empty).Trim();
-                    var supplier = (p.Supplier ?? string.Empty).Trim();
-                    var quantity = OrderProductInfo.NormalizeQuantity(p.Quantity);
-                    var weight = OrderProductFormatter.ResolveTotalWeightKg(p);
-                    var supplierSuffix = string.IsNullOrWhiteSpace(supplier) ? string.Empty : $" [{supplier}]";
-                    return string.IsNullOrWhiteSpace(name)
-                        ? $"{quantity}x ({weight:0.##} kg)"
-                        : $"{quantity}x {name}{supplierSuffix} ({weight:0.##} kg)";
-                })
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .ToList();
-        }
-
-        if (order is not null)
-        {
-            var orderWeight = OrderDeliveryWeightService.ResolveStopWeightKg(order, stop.DeliveryId, tourId);
-            if (orderWeight > 0)
-            {
-                return [$"Gewicht: {orderWeight:0.##} kg"];
-            }
-        }
-
-        var fallback = ParseStopWeight(stop.Gewicht);
-        return fallback > 0
-            ? [$"Gewicht: {fallback} kg"]
-            : [];
-    }
-
-    private static string BuildWeightText(Order? order, TourStopRecord stop, string? tourId = null)
-    {
-        if (order is not null)
-        {
-            var total = OrderDeliveryWeightService.ResolveStopWeightKg(order, stop.DeliveryId, tourId);
-            return $"Total: {total:0.##} kg";
-        }
-
-        var parsed = ParseStopWeight(stop.Gewicht);
-        return parsed > 0 ? $"Total: {parsed:0.##} kg" : string.Empty;
-    }
-
-    private static string ResolveOrderId(Order? order, TourStopRecord stop)
-    {
-        if (!string.IsNullOrWhiteSpace(order?.Id))
-        {
-            return order.Id.Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(stop.Auftragsnummer))
-        {
-            return stop.Auftragsnummer.Trim();
-        }
-
-        return string.Empty;
-    }
-
-    private static double ParseStopWeight(string? raw)
-    {
-        var text = new string((raw ?? string.Empty)
-            .Where(character => char.IsDigit(character) || character is '.' or ',' or '-' or '+')
-            .ToArray())
-            .Replace(',', '.');
-        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-            ? Math.Max(0d, parsed)
-            : 0d;
-    }
-
-    private static string ToStopLetter(int index)
-    {
-        // 1 -> A, 2 -> B, ... 26 -> Z, 27 -> AA
-        var value = Math.Max(1, index);
-        var label = string.Empty;
-        while (value > 0)
-        {
-            var remainder = (value - 1) % 26;
-            label = (char)('A' + remainder) + label;
-            value = (value - 1) / 26;
-        }
-
-        return label;
     }
 
     private Dictionary<DateTime, CalendarDayLoad> BuildDayLoadByDate()
@@ -1328,12 +1085,14 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         item.LoadBackground = "#FFFFFF";
         item.LoadBorderBrush = "#D8DEE7";
         item.LoadForeground = "#0F172A";
+        item.LoadAccent = "Transparent";
 
         if (assignedPeopleCount >= _calendarLoadCriticalPeopleThreshold)
         {
             item.LoadBackground = _calendarLoadCriticalColor;
             item.LoadBorderBrush = _calendarLoadCriticalColor;
             item.LoadForeground = "#FFFFFF";
+            item.LoadAccent = _calendarLoadCriticalColor;
             return;
         }
 
@@ -1342,6 +1101,7 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
             item.LoadBackground = _calendarLoadWarningColor;
             item.LoadBorderBrush = _calendarLoadWarningColor;
             item.LoadForeground = "#FFFFFF";
+            item.LoadAccent = _calendarLoadWarningColor;
         }
     }
 
@@ -1476,19 +1236,20 @@ public sealed class KalenderSectionViewModel : SectionViewModelBase
         return normalized.Length == 7 && normalized.StartsWith('#') ? normalized.ToUpperInvariant() : fallback;
     }
 
-    private static string BuildWeekLabel(DateTime date)
-    {
-        var week = UiCulture.Calendar.GetWeekOfYear(date, CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday);
-        var weekStart = date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
-        var weekEnd = weekStart.AddDays(6);
-        return $"KW {week} · {weekStart:dd.MM} - {weekEnd:dd.MM}";
-    }
-
     private static DateTime GetStartOfWeek(DateTime date)
     {
         var daysFromWeekStart = ((int)date.DayOfWeek + 6) % 7; // Monday = 0
         return date.Date.AddDays(-daysFromWeekStart);
     }
+}
+
+public sealed record CalendarMonthOption(DateTime Start, string Label);
+
+public sealed class CalendarWeekItem(DateTime start)
+{
+    public string Label => $"KW {ISOWeek.GetWeekOfYear(start)}";
+    public string DateRange => $"{start:dd.MM.} – {start.AddDays(6):dd.MM.yyyy}";
+    public ObservableCollection<UpcomingDayCardItem> Days { get; } = [];
 }
 
 public sealed class CalendarMonthItem
@@ -1500,6 +1261,8 @@ public sealed class CalendarMonthItem
 
 public abstract class CalendarLoadItem : ObservableObject
 {
+    public string LoadAccent { get; set; } = "Transparent";
+
     private string _loadBackground = "#FFFFFF";
     private string _loadBorderBrush = "#D8DEE7";
     private string _loadForeground = "#0F172A";
@@ -1603,8 +1366,6 @@ public sealed class CalendarTourItem
     public int StopCount { get; set; }
 
     public string Summary { get; set; } = string.Empty;
-
-    public IReadOnlyList<CalendarTourStopCardItem> Stops { get; set; } = [];
 }
 
 public sealed class CalendarManualEntryItem
@@ -1630,50 +1391,13 @@ public sealed class CalendarManualEntryEditItem
     public DateTime Date { get; set; } = DateTime.Today;
 
     public string Time { get; set; } = string.Empty;
+    public string EndTime { get; set; } = string.Empty;
 
     public string Title { get; set; } = string.Empty;
 
     public string Description { get; set; } = string.Empty;
 
     public string ColorHex { get; set; } = "#7DD3FC";
-}
-
-public sealed class CalendarTourDayListItem
-{
-    public int TourId { get; set; }
-
-    public DateTime Date { get; set; } = DateTime.Today;
-
-    public string Time { get; set; } = string.Empty;
-
-    public string Name { get; set; } = string.Empty;
-
-    public string Summary { get; set; } = string.Empty;
-}
-
-public sealed class CalendarResourceAbsenceDayListItem
-{
-    public string Name { get; set; } = string.Empty;
-    public string StartTime { get; set; } = string.Empty;
-    public string TimeText { get; set; } = string.Empty;
-    public string Note { get; set; } = string.Empty;
-    public string KindLabel { get; set; } = string.Empty;
-    public string ColorHex { get; set; } = "#DC2626";
-}
-
-public sealed class CalendarTourStopCardItem
-{
-    public string OrderId { get; set; } = string.Empty;
-
-    public string StopLetter { get; set; } = string.Empty;
-
-    public string OrderAddress { get; set; } = string.Empty;
-
-    public string DeliveryAddress { get; set; } = string.Empty;
-
-    public IReadOnlyList<string> ProductLines { get; set; } = [];
-
-    public string WeightText { get; set; } = string.Empty;
 }
 
 public sealed class UpcomingDayCardItem : CalendarLoadItem
@@ -1689,6 +1413,7 @@ public sealed class UpcomingDayCardItem : CalendarLoadItem
     public string SummaryText { get; set; } = string.Empty;
 
     public IReadOnlyList<UpcomingDaySummaryLine> SummaryLines { get; set; } = [];
+    public IReadOnlyList<CalendarAgendaEntry> AgendaEntries { get; set; } = [];
 
     public bool IsToday { get; set; }
 
@@ -1712,8 +1437,14 @@ public sealed class UpcomingDaySummaryLine
 
 public sealed record CalendarDayLoad(int TourCount, int AssignedPeopleCount);
 
-internal sealed class CalendarAgendaEntry
+public sealed class CalendarAgendaEntry
 {
+    internal CalendarResourceAbsence? ResourceAbsence { get; set; }
+    public int? TourId { get; set; }
+    public string? ManualEntryId { get; set; }
+    public int StopCount { get; set; }
+    public bool IsFull { get; set; }
+    public bool IsFixed { get; set; }
     public bool IsManual { get; set; }
 
     public string TimeText { get; set; } = string.Empty;
@@ -1727,6 +1458,26 @@ internal sealed class CalendarAgendaEntry
     public int SortTimeMinutes { get; set; } = int.MaxValue;
 
     public string CompactText => $"{TimeText} {Title}".Trim();
+
+    public string DescriptionPreview => IsManual || ResourceAbsence is not null
+        ? Description.ReplaceLineEndings(" ").Trim()
+        : string.Empty;
+}
+
+internal enum CalendarResourceKind { Employee, Vehicle, Trailer }
+
+internal sealed record CalendarResourceAbsence(CalendarResourceKind Kind, string ResourceId, ResourceUnavailabilityPeriod Period)
+{
+    public void ReplacePeriod(List<ResourceUnavailabilityPeriod> periods, ResourceUnavailabilityPeriod replacement)
+    {
+        var index = periods.FindIndex(item =>
+            item.StartDate == Period.StartDate && item.EndDate == Period.EndDate &&
+            item.StartTime == Period.StartTime && item.EndTime == Period.EndTime && item.Note == Period.Note);
+        if (index < 0)
+            throw new InvalidOperationException("Dieser Zeitraum wurde inzwischen geändert oder entfernt. Bitte öffne den Eintrag erneut.");
+
+        periods[index] = replacement;
+    }
 }
 
 public sealed class ManualEntrySaveResult

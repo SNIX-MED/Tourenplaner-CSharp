@@ -52,8 +52,14 @@ public sealed class WebfleetArrivalAnalysisServiceTests
 
         var result = Assert.Single(WebfleetArrivalAnalysisService.Analyze(tour, track, date));
 
+        Assert.Equal("Kunde A", result.StopName);
         Assert.Equal("08:32", result.ActualArrival?.ToString("HH:mm"));
         Assert.True(result.ArrivedWithinWindow);
+
+        var updated = Assert.Single(WebfleetArrivalAnalysisService.Analyze(
+            tour, track, date, resolveStopName: _ => "Aktuelle Lieferadresse"));
+        Assert.Equal(result with { StopName = "Aktuelle Lieferadresse" }, updated);
+        Assert.Equal("Kunde A", Assert.Single(tour.Stops).Name);
     }
 
     [Fact]

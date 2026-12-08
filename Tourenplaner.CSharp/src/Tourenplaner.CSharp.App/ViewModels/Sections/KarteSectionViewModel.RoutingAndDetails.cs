@@ -25,10 +25,74 @@ public sealed partial class KarteSectionViewModel
 
     public IReadOnlyList<WebfleetVehicleSnapshot> GetWebfleetVehicleSnapshot() => _webfleetVehicles.ToList();
     public IReadOnlyList<WebfleetTrackEmployeeOption> GetWebfleetTrackEmployeeOptions() => _webfleetVehicles
-        .Where(vehicle => _employeeLabelsByWebfleetObjectUid.ContainsKey(vehicle.ObjectUid))
-        .Select(vehicle => new WebfleetTrackEmployeeOption(vehicle.ObjectUid, _employeeLabelsByWebfleetObjectUid[vehicle.ObjectUid], vehicle.ObjectNumber, vehicle.Name))
-        .OrderBy(option => option.EmployeeName, StringComparer.CurrentCultureIgnoreCase)
-        .ToList();
+            .Where(vehicle => _employeeLabelsByWebfleetObjectUid.ContainsKey(vehicle.ObjectUid))
+            .Select(vehicle => new WebfleetTrackEmployeeOption(vehicle.ObjectUid, _employeeLabelsByWebfleetObjectUid[vehicle.ObjectUid]))
+            .OrderBy(option => option.EmployeeName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(option => option.ObjectUid, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private readonly SemaphoreSlim _webfleetTrackProbeGate = new(1);
+    private readonly Dictionary<string, IReadOnlyList<WebfleetTrackPoint>> _webfleetProbedTracks = new(StringComparer.OrdinalIgnoreCase);
+    private DateOnly? _webfleetProbedDate;
+    private string _webfleetProbedUser = string.Empty;
+    private DateTimeOffset _webfleetProbedAt;
+
+    internal async Task<(IReadOnlyList<WebfleetTrackEmployeeOption> Options, bool Failed)> ProbeWebfleetTracksAsync(
+        DateOnly date, CancellationToken cancellationToken)
+    {
+        await _webfleetTrackProbeGate.WaitAsync(cancellationToken);
+        try
+        {
+            _webfleetProbedTracks.Clear();
+            _webfleetProbedAt = default;
+            _webfleetProbedDate = date;
+            var candidates = GetWebfleetTrackEmployeeOptions();
+            if (candidates.Count == 0) return ([], false);
+            var settings = await _settingsRepository.LoadAsync();
+            _webfleetProbedUser = ResolveCurrentSettingsUserName(settings);
+            var webfleet = await ResolveWebfleetSettingsAsync(settings);
+            if (!webfleet.IsEnabled || !webfleet.HasCredentials) return ([], true);
+
+            var (from, to) = ResolveWebfleetTrackDay(date);
+            var client = new WebfleetConnectService();
+            var available = new List<WebfleetTrackEmployeeOption>();
+            var failed = false;
+            foreach (var candidate in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    // Let an in-flight request finish before probing the next date or vehicle.
+                    var points = await client.GetTrackAsync(webfleet, candidate.ObjectUid, from, to);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (HasUsableWebfleetTrack(points))
+                    {
+                        available.Add(candidate);
+                        _webfleetProbedTracks[candidate.ObjectUid] = points;
+                    }
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    failed = true;
+                }
+            }
+            _webfleetProbedAt = DateTimeOffset.UtcNow;
+            return (available, failed);
+        }
+        finally
+        {
+            _webfleetTrackProbeGate.Release();
+        }
+    }
+
+    internal static bool HasUsableWebfleetTrack(IEnumerable<WebfleetTrackPoint> points) =>
+        points.Where(point => point.Latitude is >= -90 and <= 90 && point.Longitude is >= -180 and <= 180)
+            .DistinctBy(point => point.PositionTime)
+            .DistinctBy(point => (point.Latitude, point.Longitude)).Take(2).Count() == 2;
+
+    private static (DateTimeOffset From, DateTimeOffset To) ResolveWebfleetTrackDay(DateOnly date) =>
+        (new(date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)),
+         new DateTimeOffset(date.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)).AddTicks(-1));
     public IReadOnlyList<WebfleetTrackPoint> GetWebfleetTrackSnapshot() => _webfleetTrackPoints.ToList();
     public IReadOnlyList<WebfleetPauseMarker> GetWebfleetPauseSnapshot() => _webfleetPauseMarkers.ToList();
 
@@ -55,9 +119,7 @@ public sealed partial class KarteSectionViewModel
             return;
         }
 
-        var localStart = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local);
-        var from = new DateTimeOffset(localStart);
-        var to = from.AddDays(1).AddTicks(-1);
+        var (from, to) = ResolveWebfleetTrackDay(date);
         var settings = await _settingsRepository.LoadAsync();
         var webfleet = await ResolveWebfleetSettingsAsync(settings);
         if (loadRevision != _webfleetTrackLoadRevision) return;
@@ -72,7 +134,14 @@ public sealed partial class KarteSectionViewModel
         _webfleetTrackStatusText = string.Empty;
         OnPropertyChanged(nameof(WebfleetTrackStatusText));
         var webfleetService = new WebfleetConnectService();
-        var points = await webfleetService.GetTrackAsync(webfleet, vehicle.ObjectUid, from, to);
+        var isRefreshingLoadedTrack = _webfleetLiveTrack.Date == date &&
+            string.Equals(_webfleetLiveTrack.ObjectUid, vehicle.ObjectUid, StringComparison.OrdinalIgnoreCase);
+        var points = !isRefreshingLoadedTrack && _webfleetProbedDate == date &&
+                     string.Equals(_webfleetProbedUser, ResolveCurrentSettingsUserName(settings), StringComparison.OrdinalIgnoreCase) &&
+                     DateTimeOffset.UtcNow - _webfleetProbedAt < TimeSpan.FromMinutes(2) &&
+                     _webfleetProbedTracks.Remove(vehicle.ObjectUid, out var cached)
+            ? cached
+            : await webfleetService.GetTrackAsync(webfleet, vehicle.ObjectUid, from, to);
 
         // Publish the actual track immediately. Loading pauses and the planned tour must never delay the visible trace.
         if (loadRevision != _webfleetTrackLoadRevision) return;
@@ -9842,7 +9911,13 @@ public sealed partial class KarteSectionViewModel
         }
 
         var analysisTour = BuildCurrentArrivalAnalysisTour(tour);
-        var results = WebfleetArrivalAnalysisService.Analyze(analysisTour, trackPoints, date);
+        var results = WebfleetArrivalAnalysisService.Analyze(
+            analysisTour,
+            trackPoints,
+            date,
+            resolveStopName: stop => IsManualTourStop(stop)
+                ? stop.Name
+                : ResolveRouteStopName(ExtractTourStopOrderId(stop), stop.Name));
         if (results.Count == 0)
         {
             return string.Empty;
@@ -10987,7 +11062,7 @@ public sealed class PlannedTourRouteOverlay
     }
 }
 
-public sealed record WebfleetTrackEmployeeOption(string ObjectUid, string EmployeeName, string ObjectNumber, string ObjectName);
+public sealed record WebfleetTrackEmployeeOption(string ObjectUid, string EmployeeName);
 
 public sealed record WebfleetPauseMarker(DateTimeOffset StartTime, DateTimeOffset? EndTime, double Latitude, double Longitude, bool IsActive);
 

@@ -154,7 +154,9 @@ public partial class DashboardTopBar : UserControl
             dialog.EntryTime,
             dialog.EntryTitle,
             dialog.EntryDescription,
-            dialog.EntryColor);
+            dialog.EntryColor,
+            dialog.ShowInMapTab,
+            dialog.EntryEndTime);
         if (!result.Success)
         {
             var owner = Window.GetWindow(this);

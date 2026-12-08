@@ -385,6 +385,7 @@ public partial class KarteSectionView : UserControl
         }
 
         _mapScriptReady = false;
+        _fleetTrackProbeCancellation?.Cancel();
         _hasAutoCenteredRouteForCurrentMapDocument = viewport is not null;
         _lastCompanyMarkerPayloadJson = null;
         var html = MapHtmlDocumentBuilder.Build(
@@ -1068,8 +1069,8 @@ public partial class KarteSectionView : UserControl
             orderId = x.CurrentOrderId, destination = x.DestinationText
         }).ToList();
         await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaSetFleetVehicles === 'function') window.gawelaSetFleetVehicles({JsonSerializer.Serialize(webfleetVehicles)});");
-        var fleetTrackOptions = vm.GetWebfleetTrackEmployeeOptions().Select(x => new { uid = x.ObjectUid, name = x.EmployeeName, number = x.ObjectNumber, objectName = x.ObjectName }).ToList();
-        await MapWebView.CoreWebView2.ExecuteScriptAsync($"if (typeof window.gawelaSetFleetTrackOptions === 'function') window.gawelaSetFleetTrackOptions({JsonSerializer.Serialize(fleetTrackOptions)});");
+        var hasFleetTrackCandidates = vm.GetWebfleetTrackEmployeeOptions().Count > 0 ? "true" : "false";
+        await MapWebView.CoreWebView2.ExecuteScriptAsync($"window.gawelaSetFleetTrackAvailability?.({hasFleetTrackCandidates});");
         var fleetTrack = vm.GetWebfleetTrackSnapshot().Select(x => new
         {
             lat = x.Latitude,
@@ -1527,6 +1528,17 @@ public partial class KarteSectionView : UserControl
             return;
         }
 
+        if (raw.StartsWith("webfleetTrackProbe:", StringComparison.Ordinal))
+        {
+            var parts = raw["webfleetTrackProbe:".Length..].Split('|');
+            if (parts.Length == 2 &&
+                DateOnly.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) &&
+                day < DateOnly.MaxValue &&
+                int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var requestId))
+                _ = ProbeWebfleetTracksAsync(vm, day, requestId);
+            return;
+        }
+
         if (raw.StartsWith("webfleetTrack:", StringComparison.OrdinalIgnoreCase))
         {
             var parts = raw["webfleetTrack:".Length..].Split('|');
@@ -1605,6 +1617,35 @@ public partial class KarteSectionView : UserControl
         }
 
         vm.SelectOrderFromMapPin(raw);
+    }
+
+    private CancellationTokenSource? _fleetTrackProbeCancellation;
+
+    private async Task ProbeWebfleetTracksAsync(KarteSectionViewModel vm, DateOnly date, int requestId)
+    {
+        _fleetTrackProbeCancellation?.Cancel();
+        using var cancellation = new CancellationTokenSource();
+        _fleetTrackProbeCancellation = cancellation;
+        var webView = MapWebView.CoreWebView2;
+        try
+        {
+            (IReadOnlyList<WebfleetTrackEmployeeOption> Options, bool Failed) result;
+            try { result = await vm.ProbeWebfleetTracksAsync(date, cancellation.Token); }
+            catch (Exception) when (!cancellation.IsCancellationRequested) { result = ([], true); }
+            if (cancellation.IsCancellationRequested || webView is null ||
+                !ReferenceEquals(webView, MapWebView.CoreWebView2) || !ReferenceEquals(vm, DataContext)) return;
+
+            var options = result.Options.Select(option => new { uid = option.ObjectUid, name = option.EmployeeName });
+            var payload = JsonSerializer.Serialize(new { id = requestId, options, failed = result.Failed });
+            await webView.ExecuteScriptAsync($"window.gawelaSetFleetTrackProbe?.({payload});");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (InvalidOperationException) when (cancellation.IsCancellationRequested || !IsLoaded) { }
+        finally
+        {
+            if (ReferenceEquals(_fleetTrackProbeCancellation, cancellation))
+                _fleetTrackProbeCancellation = null;
+        }
     }
 
     private static async Task LoadWebfleetTrackSafeAsync(KarteSectionViewModel viewModel, string objectUid, DateOnly date)

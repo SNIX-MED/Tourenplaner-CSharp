@@ -35,6 +35,7 @@ public sealed class JsonCalendarManualEntryRepository : JsonRepositoryBase<Calen
             Id = (entry.Id ?? string.Empty).Trim(),
             Date = (entry.Date ?? string.Empty).Trim(),
             Time = (entry.Time ?? string.Empty).Trim(),
+            EndTime = (entry.EndTime ?? string.Empty).Trim(),
             Title = (entry.Title ?? string.Empty).Trim(),
             Description = (entry.Description ?? string.Empty).Trim(),
             ColorHex = NormalizeColor(entry.ColorHex),

@@ -4,7 +4,7 @@
         xmlns:controls="clr-namespace:Tourenplaner.CSharp.App.Views.Controls"
         Title="Manuellen Eintrag hinzufügen"
         Width="560"
-        Height="430"
+        SizeToContent="Height"
         MinWidth="520"
         MinHeight="390"
         WindowStartupLocation="CenterOwner"
@@ -43,22 +43,20 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Width="156">
-                            <TextBlock FontWeight="SemiBold" Text="Zeit (optional)" />
-                            <Grid Margin="0,4,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox x:Name="EntryHourComboBox"
-                                          Margin="0,0,4,0" />
-                                <TextBlock Grid.Column="1"
-                                           VerticalAlignment="Center"
-                                           Text=":" />
-                                <ComboBox x:Name="EntryMinuteComboBox"
-                                          Grid.Column="2"
-                                          Margin="4,0,0,0" />
-                            </Grid>
+                            <UniformGrid Columns="2">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock FontWeight="SemiBold" Text="Von" />
+                                    <TextBox x:Name="EntryTimeTextBox" Margin="0,4,0,0" MaxLength="5"
+                                             ToolTip="Optional, HH:mm" AutomationProperties.Name="Von"
+                                             PreviewTextInput="OnTimePreviewTextInput" DataObject.Pasting="OnTimePasting" />
+                                </StackPanel>
+                                <StackPanel Margin="4,0,0,0">
+                                    <TextBlock FontWeight="SemiBold" Text="Bis" />
+                                    <TextBox x:Name="EntryEndTimeTextBox" Margin="0,4,0,0" MaxLength="5"
+                                             ToolTip="Optional, HH:mm" AutomationProperties.Name="Bis"
+                                             PreviewTextInput="OnTimePreviewTextInput" DataObject.Pasting="OnTimePasting" />
+                                </StackPanel>
+                            </UniformGrid>
                         </StackPanel>
                         <StackPanel Grid.Column="2" Width="84" Margin="10,0,0,0">
                             <TextBlock FontWeight="SemiBold" Text="Farbe" />

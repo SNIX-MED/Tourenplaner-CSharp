@@ -159,6 +159,9 @@ public sealed partial class MainShellViewModel : ObservableObject
         };
         var employees = new EmployeesSectionViewModel(repositories.EmployeeDataStore, repositories.TourRecordStore, repositories.AppSettingsStore, dataSyncService);
         var vehicles = new VehiclesSectionViewModel(repositories.VehicleDataStore, repositories.TourRecordStore, dataSyncService);
+        calendar.SaveResourceAbsenceAsync = (absence, replacement) => absence.Kind == CalendarResourceKind.Employee
+            ? employees.UpdateAbsenceAsync(absence, replacement)
+            : vehicles.UpdateOutageAsync(absence, replacement);
         var start = new StartSectionViewModel(
             repositories.TourRecordStore,
             repositories.OrderRepository,

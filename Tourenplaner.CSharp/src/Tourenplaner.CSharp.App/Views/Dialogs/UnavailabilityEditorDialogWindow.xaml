@@ -19,7 +19,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <StackPanel>
-            <TextBlock FontSize="24" FontWeight="Bold" Text="Abwesenheiten" />
+            <TextBlock x:Name="DialogHeading" FontSize="24" FontWeight="Bold" Text="Abwesenheiten" />
             <TextBlock Margin="0,5,0,12" Foreground="{DynamicResource Brush.TextMuted}"
                        Text="Uhrzeiten sind optional. Ohne Uhrzeit gilt die Abwesenheit für den ganzen Tag." />
         </StackPanel>
@@ -51,7 +51,17 @@
                                          ToolTip="Optional, HH:mm" PreviewTextInput="OnTimePreviewTextInput"
                                          DataObject.Pasting="OnTimePasting" />
                                 <TextBox Grid.Row="1" Grid.Column="4" Height="38" Margin="14,6,0,0" VerticalContentAlignment="Center" Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" />
-                                <Button Grid.Row="1" Grid.Column="5" Width="34" Height="34" Margin="6,8,0,0" Padding="0" Content="×" FontSize="18" Tag="{Binding}" ToolTip="Abwesenheit entfernen" Style="{StaticResource DangerOutlineButtonStyle}" Click="OnRemoveRowClicked" />
+                                <Button Grid.Row="1" Grid.Column="5" Width="34" Height="34" Margin="6,8,0,0" Padding="0" Content="×" FontSize="18" Tag="{Binding}" ToolTip="Abwesenheit entfernen" Click="OnRemoveRowClicked">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource DangerOutlineButtonStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSinglePeriod, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
                             </Grid>
                         </Border>
                     </DataTemplate></ItemsControl.ItemTemplate>
@@ -64,7 +74,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button Width="130" Height="38" Content="+ Hinzufügen" Style="{StaticResource SecondaryButtonStyle}" Click="OnAddClicked" />
+            <Button x:Name="AddPeriodButton" Width="130" Height="38" Content="+ Hinzufügen" Style="{StaticResource SecondaryButtonStyle}" Click="OnAddClicked" />
             <Button Grid.Column="2" Width="110" Height="38" Margin="0,0,8,0" Content="Abbrechen" Click="OnCancelClicked" />
             <Button Grid.Column="3" Width="110" Height="38" Content="Übernehmen" Style="{StaticResource PrimaryButtonStyle}" Click="OnSaveClicked" />
         </Grid>

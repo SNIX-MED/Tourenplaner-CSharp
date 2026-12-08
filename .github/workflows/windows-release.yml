@@ -69,11 +69,10 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $title = "Release $tag"
           $notes = @"
-          - Fahrzeiten gezielt aktualisieren und in der Vorschau rueckgaengig machen oder wiederholen
-          - Karten-Topbar und Sidebar pro Benutzer einstellen
-          - Ladeplan-Vorschau mit Ladegewicht und Hinweis auf offene Platzierungen
-          - WEBFLEET-Versand mit Fahrerwahl und Gawela GmbH als letztem Stopp
-          - Kartenausschnitt bei der Synchronisierung beibehalten
+          - Kalender mit vier Wochen, zentraler Navigation und direkt zugänglichen Touren
+          - Manuelle Kalendereinträge mit Von- und Bis-Zeit, Notizvorschau und direkter Bearbeitung
+          - Abwesenheiten und Fahrzeugausfälle direkt im Kalender bearbeiten
+          - WEBFLEET-Fahrerauswahl anhand verfügbarer Positionsdaten und aktuelle Lieferadressnamen in der Ankunftsanalyse
           "@
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null

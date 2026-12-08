@@ -1,6 +1,6 @@
 ﻿using System.Globalization;
 using System.Windows;
-using System.Windows.Controls;
+using System.Windows.Input;
 using Tourenplaner.CSharp.App.ViewModels.Sections;
 
 namespace Tourenplaner.CSharp.App.Views.Dialogs;
@@ -8,7 +8,6 @@ namespace Tourenplaner.CSharp.App.Views.Dialogs;
 public partial class CalendarManualEntryDialogWindow : Window
 {
     private const string DefaultManualColorHex = "#7DD3FC";
-    private const string EmptyTimePart = "--";
 
     public CalendarManualEntryDialogWindow(
         DateTime? initialDate,
@@ -24,21 +23,8 @@ public partial class CalendarManualEntryDialogWindow : Window
         EntryDescriptionTextBox.Text = existingEntry?.Description ?? string.Empty;
         ShowInMapTabCheckBox.IsChecked = existingEntry?.ShowInMapTab ?? false;
 
-        _hourOptions = [EmptyTimePart, .. Enumerable.Range(0, 24).Select(x => x.ToString("00", CultureInfo.InvariantCulture))];
-        _minuteOptions = [EmptyTimePart, .. Enumerable.Range(0, 60).Select(x => x.ToString("00", CultureInfo.InvariantCulture))];
-        EntryHourComboBox.ItemsSource = _hourOptions;
-        EntryMinuteComboBox.ItemsSource = _minuteOptions;
-
-        if (TryParseTimeParts(existingEntry?.Time, out var existingHour, out var existingMinute))
-        {
-            EntryHourComboBox.SelectedItem = existingHour;
-            EntryMinuteComboBox.SelectedItem = existingMinute;
-        }
-        else
-        {
-            EntryHourComboBox.SelectedItem = EmptyTimePart;
-            EntryMinuteComboBox.SelectedItem = EmptyTimePart;
-        }
+        EntryTimeTextBox.Text = existingEntry?.Time ?? string.Empty;
+        EntryEndTimeTextBox.Text = existingEntry?.EndTime ?? string.Empty;
 
         IsEditMode = existingEntry is not null;
         ExistingEntryId = (existingEntry?.Id ?? string.Empty).Trim();
@@ -71,8 +57,6 @@ public partial class CalendarManualEntryDialogWindow : Window
     }
 
     private readonly List<CalendarColorOptionItem> _colorOptions = [];
-    private readonly IReadOnlyList<string> _hourOptions;
-    private readonly IReadOnlyList<string> _minuteOptions;
 
     public bool IsEditMode { get; }
 
@@ -94,23 +78,11 @@ public partial class CalendarManualEntryDialogWindow : Window
         }
     }
 
-    public string EntryTime
-    {
-        get
-        {
-            var hour = (EntryHourComboBox.SelectedItem as string ?? string.Empty).Trim();
-            var minute = (EntryMinuteComboBox.SelectedItem as string ?? string.Empty).Trim();
-            if (string.Equals(hour, EmptyTimePart, StringComparison.Ordinal) ||
-                string.Equals(minute, EmptyTimePart, StringComparison.Ordinal))
-            {
-                return string.Empty;
-            }
+    public string EntryTime => EntryTimeTextBox.Text.Trim();
+    public string EntryEndTime => EntryEndTimeTextBox.Text.Trim();
 
-            return _hourOptions.Contains(hour) && _minuteOptions.Contains(minute)
-                ? $"{hour}:{minute}"
-                : string.Empty;
-        }
-    }
+    private void OnTimePreviewTextInput(object sender, TextCompositionEventArgs e) => TimeTextInput.OnPreviewTextInput(sender, e);
+    private void OnTimePasting(object sender, DataObjectPastingEventArgs e) => TimeTextInput.OnPasting(sender, e);
 
     public string EntryTitle => (EntryTitleTextBox.Text ?? string.Empty).Trim();
 
@@ -130,6 +102,13 @@ public partial class CalendarManualEntryDialogWindow : Window
         if (string.IsNullOrWhiteSpace(EntryTitle))
         {
             Tourenplaner.CSharp.App.Services.AppMessageBox.Show(this, "Bitte einen Titel eingeben.", "Kalender", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var timeError = KalenderSectionViewModel.GetManualEntryTimeError(EntryTime, EntryEndTime);
+        if (timeError is not null)
+        {
+            Tourenplaner.CSharp.App.Services.AppMessageBox.Show(this, timeError, "Kalender", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -165,22 +144,6 @@ public partial class CalendarManualEntryDialogWindow : Window
     {
         var normalized = (value ?? string.Empty).Trim().ToUpperInvariant();
         return normalized.Length == 7 && normalized.StartsWith('#') ? normalized : fallback;
-    }
-
-    private static bool TryParseTimeParts(string? value, out string hour, out string minute)
-    {
-        hour = string.Empty;
-        minute = string.Empty;
-
-        var raw = (value ?? string.Empty).Trim();
-        if (!TimeSpan.TryParseExact(raw, "hh\\:mm", CultureInfo.InvariantCulture, out var parsed))
-        {
-            return false;
-        }
-
-        hour = parsed.Hours.ToString("00", CultureInfo.InvariantCulture);
-        minute = parsed.Minutes.ToString("00", CultureInfo.InvariantCulture);
-        return true;
     }
 
 }

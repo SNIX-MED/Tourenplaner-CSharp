@@ -1,546 +1,180 @@
 ﻿<UserControl x:Class="Tourenplaner.CSharp.App.Views.Sections.KalenderSectionView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d"
-             d:DesignHeight="920"
-             d:DesignWidth="1400"
-             PreviewMouseWheel="OnPagePreviewMouseWheel"
-             TextOptions.TextFormattingMode="Display"
-             TextOptions.TextRenderingMode="ClearType">
+             UseLayoutRounding="True">
     <UserControl.Resources>
-        <Style x:Key="SharpFlatCardStyle" TargetType="Border" BasedOn="{StaticResource FlatCardStyle}">
-            <Setter Property="Effect" Value="{x:Null}" />
-        </Style>
-        <Style x:Key="SharpSoftCardStyle" TargetType="Border" BasedOn="{StaticResource SoftCardStyle}">
-            <Setter Property="Effect" Value="{x:Null}" />
-        </Style>
-        <Style x:Key="SharpFilterBarCardStyle" TargetType="Border" BasedOn="{StaticResource FilterBarCardStyle}">
-            <Setter Property="Effect" Value="{x:Null}" />
-        </Style>
-        <Style x:Key="StartUpcomingCardStyle" TargetType="Border" BasedOn="{StaticResource SharpFlatCardStyle}">
-            <Setter Property="Padding" Value="6,5" />
-            <Setter Property="MinHeight" Value="62" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Background" Value="{DynamicResource Brush.Card}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Card}" />
-            <Setter Property="BorderThickness" Value="1" />
-        </Style>
-        <Style x:Key="WeekNavButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="36" />
-            <Setter Property="Height" Value="86" />
-            <Setter Property="Padding" Value="0" />
+        <BooleanToVisibilityConverter x:Key="TourBadgeVisibility" />
+        <Style x:Key="CalendarEntryButton" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,0,3" />
+            <Setter Property="Padding" Value="9,4" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Background" Value="{DynamicResource Brush.Card}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="{DynamicResource Brush.CardSoft}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSoft}" />
-            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root"
-                                CornerRadius="18"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center" />
+                        <Border x:Name="Card" CornerRadius="8" BorderThickness="1"
+                                Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
+                            <Grid>
+                                <Border x:Name="LoadStripe" Width="4" HorizontalAlignment="Left"
+                                        CornerRadius="7,0,0,7"
+                                        Background="{Binding DataContext.LoadAccent, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding TourId}" Value="{x:Null}">
+                                <Setter TargetName="LoadStripe" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsManual}" Value="True">
+                                <Setter TargetName="LoadStripe" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="LoadStripe" Property="Background" Value="{Binding ColorHex}" />
+                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.CardSoft}" />
+                                <Setter TargetName="Card" Property="Opacity" Value="0.88" />
                             </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.86" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.45" />
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding TourId}" Value="{x:Null}" />
+                        <Condition Binding="{Binding IsManual}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="BorderBrush" Value="{Binding ColorHex}" />
+                </MultiDataTrigger>
+            </Style.Triggers>
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer x:Name="PageScrollViewer"
-                  VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled"
-                  IsManipulationEnabled="True"
-                  PanningMode="VerticalFirst">
-    <StackPanel Margin="6">
-
-        <Grid Margin="0,10,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <Button Grid.Column="0"
-                    Margin="0,0,8,0"
-                    VerticalAlignment="Center"
-                    Style="{StaticResource WeekNavButtonStyle}"
-                    Command="{Binding PreviousWeekRangeCommand}"
-                    ToolTip="Eine Woche zurück">
-                <Path Width="10"
-                      Height="16"
-                      Data="M 8 2 L 3 8 L 8 14"
-                      Stroke="{DynamicResource Brush.TextMuted}"
-                      StrokeThickness="2"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round"
-                      StrokeLineJoin="Round" />
-            </Button>
-
-            <ItemsControl Grid.Column="1" ItemsSource="{Binding UpcomingWeeks}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <UniformGrid Rows="1" Columns="4" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Margin="0,0,8,0"
-                                Padding="8"
-                                CornerRadius="12"
-                                Background="{DynamicResource Brush.CardSoft}"
-                                BorderBrush="{DynamicResource Brush.BorderSoft}"
-                                BorderThickness="1">
-                            <StackPanel>
-                                <TextBlock FontSize="13"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Brush.TextPrimary}"
-                                           Text="{Binding Label}" />
-
-                                <ItemsControl Margin="0,6,0,0"
-                                              ItemsSource="{Binding Days}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <UniformGrid Columns="2" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Background="{Binding LoadBackground}"
-                                                    Margin="0,0,6,6"
-                                                    Cursor="Hand"
-                                                    PreviewMouseLeftButtonDown="OnUpcomingDayCardMouseLeftButtonDown">
-                                                <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                    </Grid.RowDefinitions>
-
-                                                    <TextBlock Grid.Row="0"
-                                                               FontSize="12"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{Binding LoadForeground}"
-                                                               Text="{Binding DateText}" />
-
-                                                    <ItemsControl Grid.Row="1"
-                                                                  Margin="0,2,0,0"
-                                                                  ItemsSource="{Binding SummaryLines}">
+    <ScrollViewer x:Name="CalendarViewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                  PanningMode="Both" CanContentScroll="False">
+        <ItemsControl ItemsSource="{Binding UpcomingWeeks}" MinHeight="540" MinWidth="600"
+                      Height="{Binding ViewportHeight, ElementName=CalendarViewport}"
+                      Width="{Binding ViewportWidth, ElementName=CalendarViewport}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Rows="1" Columns="4" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Margin="4,0" CornerRadius="14" BorderThickness="1"
+                            Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.BorderSoft}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border Padding="13,8" CornerRadius="13,13,0,0"
+                                    Background="{DynamicResource Brush.AccentSoft}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Label}" FontSize="19" FontWeight="Bold"
+                                               Foreground="{DynamicResource Brush.Accent}" />
+                                    <TextBlock Text="{Binding DateRange}" FontSize="12"
+                                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                                </StackPanel>
+                            </Border>
+                            <ItemsControl Grid.Row="1" ItemsSource="{Binding Days}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Rows="7" Columns="1" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderThickness="0,1,0,0"
+                                                PreviewMouseLeftButtonDown="OnDayBackgroundMouseLeftButtonDown">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSoft}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsToday}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Brush.RowSelected}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="*" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Text="{Binding DateText}" Margin="10,5,0,4" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                <ScrollViewer Grid.Row="1" Margin="5,0,5,1" VerticalScrollBarVisibility="Auto"
+                                                              HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                                                    <ItemsControl ItemsSource="{Binding AgendaEntries}">
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate>
-                                                                <Grid>
-                                                                    <Grid.ColumnDefinitions>
-                                                                        <ColumnDefinition Width="Auto" />
-                                                                        <ColumnDefinition Width="*" />
-                                                                    </Grid.ColumnDefinitions>
-                                                                    <Ellipse Grid.Column="0"
-                                                                             Width="7"
-                                                                             Height="7"
-                                                                             Margin="0,4,5,0"
-                                                                             VerticalAlignment="Top"
-                                                                             Fill="{Binding DotColor}">
-                                                                        <Ellipse.Style>
-                                                                            <Style TargetType="Ellipse">
-                                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                                                <Style.Triggers>
-                                                                                    <DataTrigger Binding="{Binding ShowManualDot}" Value="True">
-                                                                                        <Setter Property="Visibility" Value="Visible" />
-                                                                                    </DataTrigger>
-                                                                                </Style.Triggers>
-                                                                            </Style>
-                                                                        </Ellipse.Style>
-                                                                    </Ellipse>
-                                                                    <TextBlock Grid.Column="1"
-                                                                               VerticalAlignment="Top"
-                                                                               TextTrimming="CharacterEllipsis"
-                                                                               TextWrapping="NoWrap"
-                                                                               Foreground="{Binding DataContext.LoadForeground, RelativeSource={RelativeSource AncestorType=Border}}"
-                                                                               Opacity="0.9"
-                                                                               FontSize="11"
-                                                                               Text="{Binding Text}" />
-                                                                </Grid>
+                                                                <Button Style="{StaticResource CalendarEntryButton}"
+                                                                        MouseDoubleClick="OnEntryDoubleClick" Loaded="OnEntryLoaded"
+                                                                        ToolTip="{Binding Title}" AutomationProperties.Name="{Binding CompactText}"
+                                                                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                                                    <StackPanel>
+                                                                        <TextBlock Text="{Binding CompactText}" TextTrimming="CharacterEllipsis"
+                                                                                   FontWeight="SemiBold" FontSize="12" />
+                                                                        <TextBlock Text="{Binding DescriptionPreview}" TextWrapping="NoWrap"
+                                                                                   TextTrimming="CharacterEllipsis" FontSize="11"
+                                                                                   Foreground="{DynamicResource Brush.TextMuted}">
+                                                                            <TextBlock.Style>
+                                                                                <Style TargetType="TextBlock">
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding DescriptionPreview}" Value="">
+                                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </TextBlock.Style>
+                                                                        </TextBlock>
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <StackPanel.Style>
+                                                                                <Style TargetType="StackPanel">
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding TourId}" Value="{x:Null}">
+                                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </StackPanel.Style>
+                                                                            <TextBlock Text="{Binding StopCount, StringFormat={}{0} Stopps}"
+                                                                                       FontSize="11" VerticalAlignment="Center" />
+                                                                            <Border Margin="6,0,0,0" Padding="5,0" CornerRadius="6" Background="#FEE2E2"
+                                                                                    Visibility="{Binding IsFull, Converter={StaticResource TourBadgeVisibility}}"
+                                                                                    ToolTip="Tour ist voll">
+                                                                                <TextBlock Text="VOLL" FontSize="10" FontWeight="Bold" Foreground="#991B1B" />
+                                                                            </Border>
+                                                                            <Border Margin="4,0,0,0" Padding="5,0" CornerRadius="6" Background="#FEE2E2"
+                                                                                    BorderBrush="#FCA5A5" BorderThickness="1"
+                                                                                    Visibility="{Binding IsFixed, Converter={StaticResource TourBadgeVisibility}}"
+                                                                                    ToolTip="Tour ist fix">
+                                                                                <TextBlock Text="FIX" FontSize="10" FontWeight="Bold" Foreground="#B91C1C" />
+                                                                            </Border>
+                                                                        </StackPanel>
+                                                                    </StackPanel>
+                                                                </Button>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
-                                                </Grid>
-                                                <Border.ToolTip>
-                                                    <ToolTip MaxWidth="360">
-                                                        <StackPanel>
-                                                            <TextBlock FontWeight="SemiBold" Text="{Binding DateText}" />
-                                                            <TextBlock Margin="0,6,0,0"
-                                                                       TextWrapping="Wrap"
-                                                                       Text="{Binding SummaryText}" />
-                                                        </StackPanel>
-                                                    </ToolTip>
-                                                </Border.ToolTip>
-                                                <Border.Style>
-                                                    <Style TargetType="Border" BasedOn="{StaticResource StartUpcomingCardStyle}">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsPast}" Value="True">
-                                                                <Setter Property="Opacity" Value="0.58" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding IsToday}" Value="True">
-                                                                <Setter Property="BorderThickness" Value="2" />
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                                <Setter Property="BorderThickness" Value="2" />
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <Button Grid.Column="2"
-                    VerticalAlignment="Center"
-                    Style="{StaticResource WeekNavButtonStyle}"
-                    Command="{Binding NextWeekRangeCommand}"
-                    ToolTip="Eine Woche vor">
-                <Path Width="10"
-                      Height="16"
-                      Data="M 2 2 L 7 8 L 2 14"
-                      Stroke="{DynamicResource Brush.TextMuted}"
-                      StrokeThickness="2"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round"
-                      StrokeLineJoin="Round" />
-            </Button>
-        </Grid>
-
-        <Border Margin="0,14,0,0" Style="{StaticResource SharpFlatCardStyle}" Padding="14">
-                <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <Grid Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock FontSize="24" FontWeight="SemiBold" Text="{Binding SelectedDayHeadline}" />
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button Width="130" Margin="0,0,8,0" Content="Tour öffnen" Command="{Binding OpenSelectedTourCommand}" />
-                        <Button Width="130" Content="Tour löschen" Style="{StaticResource DangerOutlineButtonStyle}" Command="{Binding DeleteSelectedTourCommand}" />
-                    </StackPanel>
-                </Grid>
-
-                <ScrollViewer Grid.Row="1"
-                              PreviewMouseWheel="OnPagePreviewMouseWheel"
-                              HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollBarVisibility="Disabled"
-                              CanContentScroll="False">
-                    <StackPanel Orientation="Horizontal">
-                        <ListBox ItemsSource="{Binding SelectedDayTours}"
-                                 SelectedItem="{Binding SelectedDayTour, Mode=TwoWay}"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                 ScrollViewer.CanContentScroll="False">
-                        <ListBox.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" />
-                            </ItemsPanelTemplate>
-                        </ListBox.ItemsPanel>
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="0,0,12,0" />
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="VerticalContentAlignment" Value="Stretch" />
-                                <Setter Property="Background" Value="Transparent" />
-                                <Setter Property="BorderBrush" Value="Transparent" />
-                                <Setter Property="BorderThickness" Value="0" />
-                                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border Background="Transparent"
-                                                    BorderBrush="Transparent"
-                                                    BorderThickness="0"
-                                                    SnapsToDevicePixels="True">
-                                                <ContentPresenter />
-                                            </Border>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border Width="360"
-                                        Padding="10"
-                                        MouseLeftButtonDown="OnDayTourCardMouseLeftButtonDown">
-                                    <Border.Style>
-                                        <Style TargetType="Border" BasedOn="{StaticResource SharpFlatCardStyle}">
-                                            <Setter Property="BorderThickness" Value="1" />
-                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSoft}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True">
-                                                    <Setter Property="BorderThickness" Value="2" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel>
-                                                <TextBlock FontSize="11"
-                                                           Foreground="{DynamicResource Brush.TextMuted}"
-                                                           Text="{Binding DateText}" />
-                                                <TextBlock FontWeight="SemiBold"
-                                                           FontSize="16"
-                                                           Text="{Binding Name}" />
-                                            </StackPanel>
-                                            <Button Grid.Column="1"
-                                                    Width="36"
-                                                    Height="36"
-                                                    Margin="8,0,6,0"
-                                                    Padding="0"
-                                                    VerticalAlignment="Center"
-                                                    ToolTip="Tour auf Karte anzeigen"
-                                                    Click="OnOpenTourOnMapClicked">
-                                                <Image Width="24"
-                                                       Height="24"
-                                                       Stretch="Uniform"
-                                                       RenderOptions.BitmapScalingMode="HighQuality"
-                                                       SnapsToDevicePixels="True"
-                                                       Source="pack://application:,,,/Tourenplaner.CSharp.App;component/Assets/Pin.png" />
-                                            </Button>
-                                            <TextBlock Grid.Column="2"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="18"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource Brush.TextPrimary}"
-                                                       Text="{Binding StartTime}" />
-                                        </Grid>
-
-                                        <TextBlock Grid.Row="1"
-                                                   Margin="0,6,0,8"
-                                                   Foreground="{DynamicResource Brush.TextMuted}"
-                                                   Text="{Binding Summary}" />
-
-                                        <ItemsControl Grid.Row="2" ItemsSource="{Binding Stops}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Margin="0,0,0,8"
-                                                            Style="{StaticResource SharpSoftCardStyle}"
-                                                            Padding="10"
-                                                            Cursor="Hand"
-                                                            MouseLeftButtonDown="OnTourStopCardMouseLeftButtonDown">
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="30" />
-                                                                <ColumnDefinition Width="*" />
-                                                            </Grid.ColumnDefinitions>
-
-                                                            <Border Width="24"
-                                                                    Height="24"
-                                                                    CornerRadius="12"
-                                                                    Background="{DynamicResource Brush.AccentSoft}"
-                                                                    VerticalAlignment="Top"
-                                                                    HorizontalAlignment="Left">
-                                                                <TextBlock HorizontalAlignment="Center"
-                                                                           VerticalAlignment="Center"
-                                                                           FontSize="12"
-                                                                           FontWeight="SemiBold"
-                                                                           Foreground="{DynamicResource Brush.Accent}"
-                                                                           Text="{Binding StopLetter}" />
-                                                            </Border>
-
-                                                            <StackPanel Grid.Column="1">
-                                                                <TextBlock FontSize="11"
-                                                                           Foreground="{DynamicResource Brush.TextSubtle}"
-                                                                           TextWrapping="Wrap"
-                                                                           Text="{Binding OrderAddress}" />
-                                                                <TextBlock Margin="0,3,0,0"
-                                                                           FontSize="13"
-                                                                           Foreground="{DynamicResource Brush.TextPrimary}"
-                                                                           TextWrapping="Wrap"
-                                                                           Text="{Binding DeliveryAddress}" />
-                                                                <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding ProductLines}">
-                                                                    <ItemsControl.ItemTemplate>
-                                                                        <DataTemplate>
-                                                                            <TextBlock FontSize="12"
-                                                                                       Foreground="{DynamicResource Brush.TextPrimary}"
-                                                                                       TextWrapping="Wrap"
-                                                                                       Text="{Binding}" />
-                                                                        </DataTemplate>
-                                                                    </ItemsControl.ItemTemplate>
-                                                                </ItemsControl>
-                                                                <TextBlock Margin="0,6,0,0"
-                                                                           FontSize="11"
-                                                                           FontWeight="SemiBold"
-                                                                           Foreground="{DynamicResource Brush.TextMuted}"
-                                                                           Text="{Binding WeightText}" />
-                                                            </StackPanel>
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding SelectedDayManualEntries}">
-                            <ItemsControl.Style>
-                                <Style TargetType="ItemsControl">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SelectedDayManualEntries.Count}" Value="0">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ItemsControl.Style>
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Width="360"
-                                            Margin="0,0,12,0"
-                                            Padding="10"
-                                            MouseLeftButtonDown="OnDayManualEntryCardMouseLeftButtonDown">
-                                        <Border.Style>
-                                            <Style TargetType="Border" BasedOn="{StaticResource SharpFlatCardStyle}">
-                                                <Setter Property="BorderThickness" Value="1" />
-                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSoft}" />
-                                            </Style>
-                                        </Border.Style>
-                                        <Grid>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                            </Grid.RowDefinitions>
-
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-
-                                                <StackPanel>
-                                                    <TextBlock FontSize="11"
-                                                               Foreground="{DynamicResource Brush.TextMuted}"
-                                                               Text="Manueller Eintrag" />
-                                                    <TextBlock FontWeight="SemiBold"
-                                                               FontSize="16"
-                                                               Foreground="{DynamicResource Brush.TextPrimary}"
-                                                               Text="{Binding Title}" />
-                                                </StackPanel>
-
-                                                <Border Grid.Column="1"
-                                                        Width="36"
-                                                        Height="36"
-                                                        Margin="8,0,6,0"
-                                                        CornerRadius="18"
-                                                        BorderBrush="{DynamicResource Brush.BorderSoft}"
-                                                        BorderThickness="1"
-                                                        Background="{DynamicResource Brush.Card}">
-                                                    <Ellipse Width="10"
-                                                             Height="10"
-                                                             HorizontalAlignment="Center"
-                                                             VerticalAlignment="Center"
-                                                             Fill="{Binding ColorHex}" />
-                                                </Border>
-
-                                                <TextBlock Grid.Column="2"
-                                                           VerticalAlignment="Center"
-                                                           FontSize="18"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource Brush.TextPrimary}"
-                                                           Text="{Binding TimeText}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Visibility" Value="Visible" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding HasTime}" Value="False">
-                                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
+                                                </ScrollViewer>
                                             </Grid>
-
-                                            <Border Grid.Row="1"
-                                                    Margin="0,8,0,0"
-                                                    Padding="10">
-                                                <Border.Style>
-                                                    <Style TargetType="Border" BasedOn="{StaticResource SharpSoftCardStyle}">
-                                                        <Setter Property="Visibility" Value="Visible" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Description}" Value="">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding Description}" Value="{x:Null}">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock Foreground="{DynamicResource Brush.TextMuted}"
-                                                           TextWrapping="Wrap"
-                                                           Text="{Binding Description}" />
-                                            </Border>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </ScrollViewer>
-                </Grid>
-        </Border>
-        </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
     </ScrollViewer>
 </UserControl>
-
-
-
-

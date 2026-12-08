@@ -272,6 +272,23 @@ public sealed class VehiclesSectionViewModel : SectionViewModelBase
         return warning;
     }
 
+    internal async Task<string?> UpdateOutageAsync(CalendarResourceAbsence absence, ResourceUnavailabilityPeriod replacement)
+    {
+        await RefreshAsync();
+        var isTrailer = absence.Kind == CalendarResourceKind.Trailer;
+        var resources = isTrailer
+            ? _trailers.Where(item => !item.IsDeleted).Select(item => (item.Id, item.Name, item.UnavailabilityPeriods))
+            : _vehicles.Where(item => !item.IsDeleted).Select(item => (item.Id, item.Name, item.UnavailabilityPeriods));
+        var resource = resources.FirstOrDefault(item =>
+            string.Equals(item.Id, absence.ResourceId, StringComparison.OrdinalIgnoreCase));
+        if (resource.UnavailabilityPeriods is null)
+            throw new InvalidOperationException("Dieses Fahrzeug oder dieser Anhänger ist nicht mehr vorhanden.");
+
+        absence.ReplacePeriod(resource.UnavailabilityPeriods, replacement);
+        await SaveCurrentStateAsync();
+        return await BuildOutageWarningsAsync(resource.Id, resource.Name, [replacement], isTrailer);
+    }
+
     public async Task ApplyCombinationEditorResultAsync(VehicleCombinationEditorResult result)
     {
         var vehicleId = (result.VehicleId ?? string.Empty).Trim();

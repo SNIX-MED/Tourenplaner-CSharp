@@ -37,7 +37,8 @@ public static class WebfleetArrivalAnalysisService
         TourRecord tour,
         IReadOnlyList<WebfleetTrackPoint> trackPoints,
         DateOnly tourDate,
-        double arrivalRadiusMeters = DefaultArrivalRadiusMeters)
+        double arrivalRadiusMeters = DefaultArrivalRadiusMeters,
+        Func<TourStopRecord, string>? resolveStopName = null)
     {
         ArgumentNullException.ThrowIfNull(tour);
         ArgumentNullException.ThrowIfNull(trackPoints);
@@ -69,7 +70,8 @@ public static class WebfleetArrivalAnalysisService
                 searchAfter = actualArrival.Value;
             }
 
-            results.Add(new WebfleetStopArrivalAnalysis(stop.Id, stop.Name, actualArrival, windowStart, windowEnd));
+            var stopName = resolveStopName?.Invoke(stop) ?? stop.Name;
+            results.Add(new WebfleetStopArrivalAnalysis(stop.Id, stopName, actualArrival, windowStart, windowEnd));
         }
 
         return results;

@@ -1,6 +1,7 @@
 ﻿using System.Windows.Controls;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using Tourenplaner.CSharp.App.ViewModels.Sections;
 using Tourenplaner.CSharp.App.Views.Dialogs;
 
@@ -13,192 +14,171 @@ public partial class KalenderSectionView : UserControl
         InitializeComponent();
     }
 
-    private void OnPagePreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    private async void OnDayBackgroundMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (PageScrollViewer is null || PageScrollViewer.ScrollableHeight <= 0)
-        {
+        if (e.ClickCount != 2 ||
+            DataContext is not KalenderSectionViewModel vm ||
+            sender is not FrameworkElement { DataContext: UpcomingDayCardItem day } ||
+            e.OriginalSource is not DependencyObject source ||
+            VisualTreeUtilities.FindAncestor<ButtonBase>(source) is not null ||
+            VisualTreeUtilities.FindAncestor<ScrollBar>(source) is not null)
             return;
-        }
 
-        var target = PageScrollViewer.VerticalOffset - (e.Delta / 3d);
-        if (target < 0)
-        {
-            target = 0;
-        }
-        else if (target > PageScrollViewer.ScrollableHeight)
-        {
-            target = PageScrollViewer.ScrollableHeight;
-        }
-
-        PageScrollViewer.ScrollToVerticalOffset(target);
         e.Handled = true;
+        vm.SelectedUpcomingDay = day;
+        await OpenManualEntryEditorAsync(vm, Window.GetWindow(this), day.Date, null);
     }
 
-    private async void OnUpcomingDayCardMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private async void OnEntryDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is not FrameworkElement element || element.DataContext is not UpcomingDayCardItem day)
-        {
+        if (e.ChangedButton != MouseButton.Left || DataContext is not KalenderSectionViewModel vm ||
+            sender is not Button { Tag: UpcomingDayCardItem day, DataContext: CalendarAgendaEntry entry })
             return;
-        }
 
-        if (DataContext is KalenderSectionViewModel vm)
+        if (entry.TourId is int tourId)
         {
-            vm.SelectedUpcomingDay = day;
             e.Handled = true;
-
-            if (e.ClickCount >= 2)
+            await OpenTourOnMapAsync(vm, tourId);
+        }
+        else if (entry.ManualEntryId is { Length: > 0 } entryId)
+        {
+            e.Handled = true;
+            vm.SelectedUpcomingDay = day;
+            await OpenManualEntryEditorAsync(vm, Window.GetWindow(this), day.Date, entryId);
+        }
+        else if (entry.ResourceAbsence is { } absence && vm.SaveResourceAbsenceAsync is { } saveAbsence)
+        {
+            e.Handled = true;
+            try
             {
-                await OpenManualEntriesForDateAsync(vm, day.Date);
+                var action = absence.Kind == CalendarResourceKind.Employee ? "Abwesenheit bearbeiten" : "Ausfall bearbeiten";
+                var dialog = new UnavailabilityEditorDialogWindow([absence.Period], action)
+                {
+                    Owner = Window.GetWindow(this)
+                };
+                if (dialog.ShowDialog() == true && dialog.Result is [var replacement])
+                {
+                    var warning = await saveAbsence(absence, replacement);
+                    if (!string.IsNullOrWhiteSpace(warning)) ShowWarning(warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowWarning($"Bearbeiten fehlgeschlagen: {ex.Message}");
             }
         }
     }
 
-    private async void OnTourStopCardMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void OnEntryLoaded(object sender, RoutedEventArgs e)
     {
-        if (e.ClickCount < 2)
-        {
+        if (sender is not Button { DataContext: CalendarAgendaEntry entry } button ||
+            (entry.TourId is null && string.IsNullOrWhiteSpace(entry.ManualEntryId)) ||
+            button.ContextMenu is not null)
             return;
-        }
 
-        if (sender is not Border card || card.DataContext is not CalendarTourStopCardItem stop)
+        var menu = new ContextMenu { DataContext = button };
+        if (entry.TourId is not null)
         {
-            return;
+            AddAction("Tour öffnen", OnTourMenuOpen);
+            AddAction("Auf Karte öffnen", OnTourMenuMap);
+            AddAction("Tour bearbeiten", OnTourMenuEdit);
+            menu.Items.Add(new Separator());
+            AddAction("Tour löschen", OnTourMenuDelete);
         }
-
-        if (DataContext is not KalenderSectionViewModel vm)
+        else
         {
-            return;
+            AddAction("Eintrag löschen", OnManualEntryMenuDelete);
         }
+        button.ContextMenu = menu;
 
-        await vm.OpenOrderEditorAsync(stop.OrderId);
-        e.Handled = true;
+        void AddAction(string header, RoutedEventHandler handler)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += handler;
+            menu.Items.Add(item);
+        }
     }
 
-    private async void OnOpenTourOnMapClicked(object sender, RoutedEventArgs e)
+    private async void OnManualEntryMenuDelete(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button button || button.DataContext is not CalendarTourItem tour)
-        {
+        if (DataContext is not KalenderSectionViewModel vm ||
+            sender is not MenuItem
+            {
+                DataContext: Button
+                {
+                    Tag: UpcomingDayCardItem day,
+                    DataContext: CalendarAgendaEntry { ManualEntryId: { Length: > 0 } entryId }
+                }
+            })
             return;
-        }
 
-        if (DataContext is not KalenderSectionViewModel vm)
-        {
-            return;
-        }
+        var confirm = Tourenplaner.CSharp.App.Services.AppMessageBox.Show(
+            "Diesen manuellen Eintrag wirklich löschen?", "Kalender",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
 
-        await vm.OpenTourOnMapAsync(tour.TourId);
-        e.Handled = true;
-    }
-
-    private async void OnDayTourCardMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount < 2)
-        {
-            return;
-        }
-
-        if (sender is not Border card || card.DataContext is not CalendarTourItem tour)
-        {
-            return;
-        }
-
-        if (DataContext is not KalenderSectionViewModel vm)
-        {
-            return;
-        }
-
-        vm.SelectedDayTour = tour;
-        await vm.OpenSelectedTourForEditAsync();
-        e.Handled = true;
-    }
-
-    private async void OnDayManualEntryCardMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount < 2)
-        {
-            return;
-        }
-
-        if (sender is not Border card || card.DataContext is not CalendarManualEntryItem manualItem)
-        {
-            return;
-        }
-
-        if (DataContext is not KalenderSectionViewModel vm || vm.SelectedDay?.Date is not DateTime selectedDate)
-        {
-            return;
-        }
-
-        var existing = vm.GetManualEntriesForDate(selectedDate)
-            .FirstOrDefault(x => string.Equals(x.Id, manualItem.EntryId, StringComparison.OrdinalIgnoreCase));
-        if (existing is null)
-        {
-            ShowWarning("Der gewählte Eintrag wurde nicht gefunden.");
-            return;
-        }
-
-        await OpenManualEntryEditorAsync(vm, selectedDate, existing);
-        e.Handled = true;
-    }
-
-    private async Task OpenManualEntriesForDateAsync(KalenderSectionViewModel vm, DateTime date)
-    {
+        vm.SelectedUpcomingDay = day;
         try
         {
-            var entries = vm.GetManualEntriesForDate(date);
-            var tours = vm.GetToursForDate(date);
-            var absences = vm.GetResourceAbsencesForDate(date);
-            var manager = new CalendarManualEntriesDayDialogWindow(date, entries, tours, absences)
-            {
-                Owner = Window.GetWindow(this)
-            };
-            if (manager.ShowDialog() != true)
-            {
-                return;
-            }
-
-            if (manager.Action == CalendarManualEntryDialogAction.Add)
-            {
-                await OpenManualEntryEditorAsync(vm, date, null);
-                return;
-            }
-
-            if (manager.SelectedManualEntry is null)
-            {
-                return;
-            }
-
-            if (manager.Action == CalendarManualEntryDialogAction.Delete)
-            {
-                var deleteResult = await vm.DeleteManualEntryAsync(manager.SelectedManualEntry.Id);
-                if (!deleteResult.Success)
-                {
-                    ShowWarning(deleteResult.Message);
-                }
-
-                return;
-            }
-
-            if (manager.Action == CalendarManualEntryDialogAction.Edit)
-            {
-                var selected = entries.FirstOrDefault(x => string.Equals(x.Id, manager.SelectedManualEntry.Id, StringComparison.OrdinalIgnoreCase));
-                if (selected is null)
-                {
-                    ShowWarning("Der gewählte Eintrag wurde nicht gefunden.");
-                    return;
-                }
-
-                await OpenManualEntryEditorAsync(vm, date, selected);
-            }
+            var result = await vm.DeleteManualEntryAsync(entryId);
+            if (!result.Success) ShowWarning(result.Message);
         }
         catch (Exception ex)
         {
-            ShowWarning($"Bearbeiten fehlgeschlagen: {ex.Message}");
+            ShowWarning($"Löschen fehlgeschlagen: {ex.Message}");
         }
     }
 
-    private Task OpenManualEntryEditorAsync(KalenderSectionViewModel vm, DateTime date, CalendarManualEntryEditItem? existingEntry)
-        => OpenManualEntryEditorAsync(vm, Window.GetWindow(this), date, existingEntry?.Id);
+    private void OnTourMenuOpen(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is KalenderSectionViewModel vm && SelectMenuTour(vm, sender) &&
+            vm.OpenSelectedTourCommand.CanExecute(null))
+            vm.OpenSelectedTourCommand.Execute(null);
+    }
+
+    private async void OnTourMenuMap(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not KalenderSectionViewModel vm || !SelectMenuTour(vm, sender) ||
+            vm.SelectedDayTour is not { } tour)
+            return;
+
+        await OpenTourOnMapAsync(vm, tour.TourId);
+    }
+
+    private async Task OpenTourOnMapAsync(KalenderSectionViewModel vm, int tourId)
+    {
+        try { await vm.OpenTourOnMapAsync(tourId); }
+        catch (Exception ex) { ShowWarning(ex.Message); }
+    }
+
+    private async void OnTourMenuEdit(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not KalenderSectionViewModel vm || !SelectMenuTour(vm, sender))
+            return;
+
+        try { await vm.OpenSelectedTourForEditAsync(); }
+        catch (Exception ex) { ShowWarning(ex.Message); }
+    }
+
+    private void OnTourMenuDelete(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is KalenderSectionViewModel vm && SelectMenuTour(vm, sender) &&
+            vm.DeleteSelectedTourCommand.CanExecute(null))
+            vm.DeleteSelectedTourCommand.Execute(null);
+    }
+
+    private static bool SelectMenuTour(KalenderSectionViewModel vm, object sender) =>
+        sender is MenuItem { DataContext: Button button } && SelectTour(vm, button);
+
+    private static bool SelectTour(KalenderSectionViewModel vm, Button button)
+    {
+        if (button is not { Tag: UpcomingDayCardItem day, DataContext: CalendarAgendaEntry { TourId: int id } })
+            return false;
+
+        vm.SelectedUpcomingDay = day;
+        vm.SelectedDayTour = vm.SelectedDayTours.FirstOrDefault(tour => tour.TourId == id);
+        return vm.SelectedDayTour is not null;
+    }
 
     internal static async Task OpenManualEntryEditorAsync(KalenderSectionViewModel vm, Window? owner, DateTime date, string? entryId)
     {
@@ -227,7 +207,7 @@ public partial class KalenderSectionView : UserControl
             {
                 Owner = owner
             };
-            if (dialog.ShowDialog() != true || dialog.EntryDate is not DateTime selectedDate)
+            if (dialog.ShowDialog() != true)
             {
                 return;
             }
@@ -236,6 +216,10 @@ public partial class KalenderSectionView : UserControl
             if (dialog.DeleteRequested)
             {
                 result = await vm.DeleteManualEntryAsync(dialog.ExistingEntryId);
+            }
+            else if (dialog.EntryDate is not DateTime selectedDate)
+            {
+                return;
             }
             else if (dialog.IsEditMode)
             {
@@ -246,7 +230,8 @@ public partial class KalenderSectionView : UserControl
                     dialog.EntryTitle,
                     dialog.EntryDescription,
                     dialog.EntryColor,
-                    dialog.ShowInMapTab);
+                    dialog.ShowInMapTab,
+                    dialog.EntryEndTime);
             }
             else
             {
@@ -256,7 +241,8 @@ public partial class KalenderSectionView : UserControl
                     dialog.EntryTitle,
                     dialog.EntryDescription,
                     dialog.EntryColor,
-                    dialog.ShowInMapTab);
+                    dialog.ShowInMapTab,
+                    dialog.EntryEndTime);
             }
 
             if (!result.Success)

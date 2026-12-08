@@ -252,6 +252,23 @@ public sealed class EmployeesSectionViewModel : SectionViewModelBase
         return warning;
     }
 
+    internal async Task<string?> UpdateAbsenceAsync(CalendarResourceAbsence absence, ResourceUnavailabilityPeriod replacement)
+    {
+        await RefreshAsync();
+        var employee = _employees.FirstOrDefault(item => !item.IsDeleted &&
+            string.Equals(item.Id, absence.ResourceId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("Dieser Mitarbeiter ist nicht mehr vorhanden.");
+
+        absence.ReplacePeriod(employee.UnavailabilityPeriods, replacement);
+        await SaveCurrentStateAsync(savedEmployee: employee);
+
+        var start = ResourceAvailabilityService.ParseDate(replacement.StartDate);
+        var end = ResourceAvailabilityService.ParseDate(replacement.EndDate);
+        return start is { } from && end is { } to
+            ? await BuildAbsenceAssignmentWarningAsync(employee.Id, employee.DisplayName, from, to)
+            : null;
+    }
+
     private static ResourceUnavailabilityPeriod ClonePeriod(ResourceUnavailabilityPeriod period) => new()
     {
         StartDate = period.StartDate,

@@ -904,9 +904,36 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <Button Grid.Column="1"
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Width="36" Content="‹" FontSize="20" FontFamily="Segoe UI"
+                                        Style="{StaticResource TopbarCompactButtonStyle}"
+                                        Command="{Binding PreviousWeekRangeCommand}"
+                                        ToolTip="Eine Woche zurück" AutomationProperties.Name="Eine Woche zurück" />
+                                <ComboBox Width="156" Margin="6,0" VerticalAlignment="Center"
+                                          ItemsSource="{Binding NavigationMonths}"
+                                          SelectedValuePath="Start"
+                                          SelectedValue="{Binding NavigationMonth, Mode=TwoWay}"
+                                          AutomationProperties.Name="Kalendermonat">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Button Width="36" Content="›" FontSize="20" FontFamily="Segoe UI"
+                                        Style="{StaticResource TopbarCompactButtonStyle}"
+                                        Command="{Binding NextWeekRangeCommand}"
+                                        ToolTip="Eine Woche vor" AutomationProperties.Name="Eine Woche vor" />
+                                <Button Width="64" Margin="8,0,0,0" Content="Heute" FontFamily="Segoe UI" FontSize="13"
+                                        Style="{StaticResource TopbarCompactButtonStyle}"
+                                        Command="{Binding TodayCommand}" />
+                            </StackPanel>
+
+                            <Button Grid.Column="3"
                                     Content="&#xE710;"
                                     ToolTip="Manuell hinzufügen"
                                     Style="{StaticResource TopbarCompactSuccessButtonStyle}"

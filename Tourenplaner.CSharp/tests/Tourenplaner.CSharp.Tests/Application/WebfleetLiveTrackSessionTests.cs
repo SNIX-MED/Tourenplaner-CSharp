@@ -1,9 +1,22 @@
 using Tourenplaner.CSharp.App.Services;
+using Tourenplaner.CSharp.App.ViewModels.Sections;
 
 namespace Tourenplaner.CSharp.Tests.Application;
 
 public sealed class WebfleetLiveTrackSessionTests
 {
+    [Fact]
+    public void DriverChoiceRequiresTwoDistinctLocationsAtDifferentTimes()
+    {
+        var first = new WebfleetTrackPoint(DateTimeOffset.UnixEpoch, 47, 8, 0, null);
+        var next = first with { PositionTime = first.PositionTime.AddMinutes(1) };
+
+        Assert.False(KarteSectionViewModel.HasUsableWebfleetTrack([first]));
+        Assert.False(KarteSectionViewModel.HasUsableWebfleetTrack([first, next]));
+        Assert.False(KarteSectionViewModel.HasUsableWebfleetTrack([first, next with { Latitude = 91 }]));
+        Assert.True(KarteSectionViewModel.HasUsableWebfleetTrack([first, next with { Latitude = 47.01 }]));
+    }
+
     [Fact]
     public void DelayedRealFixReplacesNewerProvisionalObservation()
     {

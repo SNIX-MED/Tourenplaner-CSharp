@@ -119,6 +119,22 @@ internal static class MapHtmlDocumentBuilder
                    .fleet-tracks-content .map-option-section { margin-top: 10px; }
                    .fleet-tracks-content .map-option-section h4 { margin-bottom: 6px; }
                    .fleet-tracks-content select, .fleet-tracks-content input { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 8px; color: #0f172a; background: #fff; font: 13px Segoe UI,sans-serif; }
+                   @supports (appearance: base-select) and selector(::picker(select)) {
+                     #fleetTrackVehicle, #fleetTrackVehicle::picker(select) { appearance: base-select; }
+                     #fleetTrackVehicle::picker(select) {
+                       box-sizing: border-box; width: anchor-size(width); max-height: 260px; margin-block: 2px;
+                       padding: 4px; border: 1px solid #b7c3d4; border-radius: 12px;
+                       background: #fff; color: #0f172a; box-shadow: 0 2px 6px rgba(15,23,42,.08);
+                       font: 13px Segoe UI,sans-serif;
+                     }
+                     #fleetTrackVehicle option {
+                       box-sizing: border-box; min-height: 30px; margin: 2px; padding: 7px 12px;
+                       border-radius: 8px; color: #0f172a; font-weight: 400;
+                     }
+                     #fleetTrackVehicle option:hover, #fleetTrackVehicle option:focus-visible { background: #f7faff; }
+                     #fleetTrackVehicle option:checked { background: #f4f8ff; }
+                     #fleetTrackVehicle option::checkmark { display: none; }
+                   }
                    .fleet-date-picker-wrap { position: relative; }
                    .fleet-date-button { width: 100%; box-sizing: border-box; border: 1px solid #b8c7dd; border-radius: 8px; padding: 8px 9px; color: #1e293b; background: #fff; font: 13px Segoe UI,sans-serif; text-align: left; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
                    .fleet-date-button:hover, .fleet-date-button.open { border-color: #8b5cf6; box-shadow: 0 0 0 2px rgba(139,92,246,.12); }
@@ -277,10 +293,11 @@ internal static class MapHtmlDocumentBuilder
                  <aside id="fleetTracksOverlay" class="fleet-tracks-overlay" aria-hidden="true">
                    <div class="map-options-header"><h3 class="map-options-title">Fahrzeugverlauf</h3><button id="fleetTracksClose" class="map-options-close" type="button" aria-label="Schliessen">&times;</button></div>
                    <div class="fleet-tracks-content">
-                     <div class="map-option-section"><h4>Mitarbeiter</h4><select id="fleetTrackVehicle"><option value="">Mitarbeiter auswählen</option></select></div>
+                     <div class="map-option-section"><h4>Mitarbeiter</h4><select id="fleetTrackVehicle" disabled></select></div>
                      <div class="map-option-section"><h4>Tag</h4><div class="fleet-date-picker-wrap"><button id="fleetTrackDate" class="fleet-date-button" type="button"><span></span><span>&#x1F4C5;</span></button><div id="fleetTrackDatePicker" class="fleet-date-picker"></div></div></div>
                      <div class="fleet-tracks-actions"><button id="fleetTrackClear" type="button">Ausblenden</button><button id="fleetTrackLoad" class="primary" type="button">Verlauf laden</button></div>
                      <div id="fleetTrackStatus" class="fleet-track-status" role="status" hidden></div>
+                     <div id="fleetTrackProbeWarning" class="fleet-track-status" role="status" hidden>Der Fahrverlauf konnte nicht für alle Fahrzeuge geprüft werden.</div>
                    </div>
                  </aside>
                  <aside id="mapOptionsOverlay" class="map-options-overlay" aria-hidden="true">
@@ -356,10 +373,37 @@ internal static class MapHtmlDocumentBuilder
                    const fleetTrackClearEl = document.getElementById('fleetTrackClear');
                    const fleetTrackStatusEl = document.getElementById('fleetTrackStatus');
                    let fleetTrackSelectedDate = new Date();
+                   let fleetTrackProbeId = 0;
+                   let fleetTrackProbedDate = '';
                    let fleetTrackCalendarMonth = new Date(fleetTrackSelectedDate.getFullYear(), fleetTrackSelectedDate.getMonth(), 1);
                    const pad2 = value => String(value).padStart(2, '0');
                    const formatFleetTrackDate = value => `${pad2(value.getDate())}.${pad2(value.getMonth() + 1)}.${value.getFullYear()}`;
                    const toFleetTrackIsoDate = value => `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-${pad2(value.getDate())}`;
+                   const renderFleetTrackOptions = (options, emptyMessage, selected = '') => {
+                     if (!fleetTrackVehicleEl) return;
+                     fleetTrackVehicleEl.replaceChildren(...(options.length
+                       ? options.map(option => new Option(option.name, option.uid))
+                       : [new Option(emptyMessage, '')]));
+                     fleetTrackVehicleEl.value = options.find(option => option.uid === selected)?.uid ?? options[0]?.uid ?? '';
+                     fleetTrackVehicleEl.disabled = options.length === 0;
+                     if (fleetTrackLoadEl) fleetTrackLoadEl.disabled = options.length === 0;
+                   };
+                   const fleetTrackProbeWarning = document.getElementById('fleetTrackProbeWarning');
+                   const requestFleetTrackProbe = () => {
+                     const date = toFleetTrackIsoDate(fleetTrackSelectedDate);
+                     const selected = date === fleetTrackProbedDate ? fleetTrackVehicleEl?.value || '' : '';
+                     fleetTrackProbedDate = date;
+                     if (fleetTrackProbeWarning) fleetTrackProbeWarning.hidden = true;
+                     const id = ++fleetTrackProbeId;
+                     renderFleetTrackOptions([], 'Fahrverlauf wird geprüft …');
+                     window.gawelaSetFleetTrackProbe = result => {
+                       if (!result || result.id !== fleetTrackProbeId || result.id !== id) return;
+                       const options = result.options || [];
+                       renderFleetTrackOptions(options, result.failed ? 'Fahrverlauf konnte nicht geprüft werden' : 'Kein Fahrverlauf an diesem Tag', selected);
+                       if (fleetTrackProbeWarning) fleetTrackProbeWarning.hidden = !(result.failed && options.length);
+                     };
+                     window.chrome.webview.postMessage(`webfleetTrackProbe:${date}|${id}`);
+                   };
                    const requestFleetTrackLoad = () => {
                      if (!fleetTrackVehicleEl || !fleetTrackVehicleEl.value) return;
                      window.chrome.webview.postMessage(`webfleetTrack:${fleetTrackVehicleEl.value}|${toFleetTrackIsoDate(fleetTrackSelectedDate)}`);
@@ -375,7 +419,7 @@ internal static class MapHtmlDocumentBuilder
                      fleetTrackDatePickerEl.innerHTML = `<div class='fleet-calendar-header'><button type='button' data-fleet-month='-1'>&#x2039;</button><div class='fleet-calendar-month'>${monthLabel}</div><button type='button' data-fleet-month='1'>&#x203A;</button></div><div class='fleet-calendar-grid'>${days}</div>`;
                      fleetTrackDateEl.querySelector('span').textContent = formatFleetTrackDate(fleetTrackSelectedDate);
                      fleetTrackDatePickerEl.querySelectorAll('[data-fleet-month]').forEach(button => button.addEventListener('click', () => { fleetTrackCalendarMonth = new Date(year, month + Number(button.dataset.fleetMonth), 1); renderFleetTrackCalendar(); }));
-                     fleetTrackDatePickerEl.querySelectorAll('[data-fleet-date]').forEach(button => button.addEventListener('click', () => { const [selectedYear, selectedMonth, selectedDay] = button.dataset.fleetDate.split('-').map(Number); fleetTrackSelectedDate = new Date(selectedYear, selectedMonth - 1, selectedDay); fleetTrackCalendarMonth = new Date(selectedYear, selectedMonth - 1, 1); fleetTrackDatePickerEl.classList.remove('open'); fleetTrackDateEl.classList.remove('open'); renderFleetTrackCalendar(); }));
+                     fleetTrackDatePickerEl.querySelectorAll('[data-fleet-date]').forEach(button => button.addEventListener('click', () => { const [selectedYear, selectedMonth, selectedDay] = button.dataset.fleetDate.split('-').map(Number); fleetTrackSelectedDate = new Date(selectedYear, selectedMonth - 1, selectedDay); fleetTrackCalendarMonth = new Date(selectedYear, selectedMonth - 1, 1); fleetTrackDatePickerEl.classList.remove('open'); fleetTrackDateEl.classList.remove('open'); renderFleetTrackCalendar(); requestFleetTrackProbe(); }));
                    };
                    // A child of the scrollable content is clipped regardless of its z-index.
                    // Render the calendar at document level and anchor it to the date field.
@@ -406,7 +450,7 @@ internal static class MapHtmlDocumentBuilder
                    document.addEventListener('pointerdown', evt => {
                      if (fleetTrackDatePickerEl && fleetTrackDateEl && !fleetTrackDatePickerEl.contains(evt.target) && !fleetTrackDateEl.contains(evt.target)) closeFleetTrackCalendar();
                    });
-                   const setFleetTracksOverlayOpen = (open) => { if (!fleetTracksOverlayEl) return; if (!open) closeFleetTrackCalendar(); fleetTracksOverlayEl.classList.toggle('open', open); fleetTracksOverlayEl.setAttribute('aria-hidden', open ? 'false' : 'true'); };
+                   const setFleetTracksOverlayOpen = (open) => { if (!fleetTracksOverlayEl) return; if (!open) closeFleetTrackCalendar(); fleetTracksOverlayEl.classList.toggle('open', open); fleetTracksOverlayEl.setAttribute('aria-hidden', open ? 'false' : 'true'); if (open) requestFleetTrackProbe(); };
                    if (fleetTracksToggleEl) fleetTracksToggleEl.addEventListener('click', () => setFleetTracksOverlayOpen(!fleetTracksOverlayEl.classList.contains('open')));
                    if (fleetTracksCloseEl) fleetTracksCloseEl.addEventListener('click', () => setFleetTracksOverlayOpen(false));
                    if (fleetTrackLoadEl) fleetTrackLoadEl.addEventListener('click', requestFleetTrackLoad);
@@ -438,7 +482,7 @@ internal static class MapHtmlDocumentBuilder
 
                    window.gawelaSetMarkers = function() {};
                    window.gawelaSetFleetVehicles = function() {};
-                   window.gawelaSetFleetTrackOptions = function() {};
+                   window.gawelaSetFleetTrackAvailability = function() {};
                    window.gawelaSetFleetTrack = function() {};
                    window.gawelaSetFleetTrackStatus = function() {};
                    window.gawelaSetRoute = function() {};
@@ -2815,14 +2859,13 @@ internal static class MapHtmlDocumentBuilder
                            const timeText = `${start}${end && end !== start ? ` – ${end}` : ''}` || 'Zeitpunkt nicht verfügbar';
                            return `<div class='gawela-fleet-popup'><div class='gawela-fleet-popup-header'><div class='gawela-fleet-popup-name'>Gefahrener Abschnitt</div><div class='gawela-fleet-popup-driver'>${timeText}</div></div><div class='gawela-fleet-popup-section'><div class='gawela-fleet-popup-line'><span class='gawela-fleet-popup-label'>Geschwindigkeit:</span> ${speedText}</div></div></div><div class='gawela-fleet-popup-tail-wrap'><div class='gawela-fleet-popup-tail'></div></div>`;
                          };
-                         window.gawelaSetFleetTrackOptions = function(vehicles) {
+                         window.gawelaSetFleetTrackAvailability = function(hasCandidates) {
                            if (!fleetTracksToggleEl || !fleetTrackVehicleEl) return;
-                           const list = Array.isArray(vehicles) ? vehicles.filter(v => v && v.uid) : [];
-                           fleetTracksToggleEl.classList.toggle('visible', list.length > 0);
-                           const selected = fleetTrackVehicleEl.value;
-                           fleetTrackVehicleEl.innerHTML = `<option value=''>Mitarbeiter auswählen</option>` + list.map(v => `<option value='${String(v.uid).replace(/'/g, '&#39;')}'>${escapeHtml(v.name)}</option>`).join('');
-                           if (list.some(v => String(v.uid) === selected)) fleetTrackVehicleEl.value = selected;
-                           else if (list.length === 1) fleetTrackVehicleEl.value = String(list[0].uid);
+                           fleetTracksToggleEl.classList.toggle('visible', hasCandidates);
+                           if (!hasCandidates && fleetTracksOverlayEl?.classList.contains('open')) {
+                             ++fleetTrackProbeId;
+                             setFleetTracksOverlayOpen(false);
+                           }
                          };
                          window.gawelaSetFleetTrack = function(points, meta, pauses) {
                            const validPoints = Array.isArray(points) ? points.filter(p => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))) : [];
