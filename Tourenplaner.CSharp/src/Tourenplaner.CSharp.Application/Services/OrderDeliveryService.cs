@@ -450,8 +450,29 @@ public sealed class OrderDeliveryService
             }
         }
 
+        var invalidPackage = order.Packages.FirstOrDefault(package => !IsPackageWithinOneDelivery(order, package.ProductPositionIds));
+        if (invalidPackage is not null)
+        {
+            error = $"Die Produkte des Packstücks «{invalidPackage.Name}» müssen vollständig derselben Lieferung zugeordnet sein.";
+            return false;
+        }
+
         error = string.Empty;
         return true;
+    }
+
+    public static bool IsPackageWithinOneDelivery(Order order, IEnumerable<string> positionIds)
+    {
+        var positions = positionIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var allocations = order.Deliveries.Where(delivery => delivery.Status != OrderDeliveryStatus.Cancelled)
+            .Select(delivery => (delivery.Lines ?? []).Where(line => line.Quantity != 0 && positions.Contains(line.OrderProductPositionId)).ToList())
+            .Where(lines => lines.Count > 0).ToList();
+        if (allocations.Count == 0) return true; // All positions are still unallocated.
+        if (allocations.Count != 1) return false;
+        return positions.All(id => order.Products.Any(product =>
+            string.Equals(product.PositionId, id, StringComparison.OrdinalIgnoreCase) &&
+            allocations[0].Where(line => string.Equals(line.OrderProductPositionId, id, StringComparison.OrdinalIgnoreCase))
+                .Sum(line => line.Quantity) == OrderProductInfo.NormalizeQuantity(product.Quantity)));
     }
 
     public bool TryValidateUpdate(Order existing, Order updated, out string error)
@@ -669,6 +690,12 @@ public sealed class OrderDeliveryService
         {
             Id = source.Id,
             Products = products.ToList(),
+            Packages = (source.Packages ?? []).Select(package => new OrderPackageInfo
+            {
+                Id = package.Id, Name = package.Name, PackageType = package.PackageType,
+                WidthMm = package.WidthMm, DepthMm = package.DepthMm, HeightMm = package.HeightMm,
+                WeightKg = package.WeightKg, ProductPositionIds = (package.ProductPositionIds ?? []).ToList()
+            }).ToList(),
             Deliveries = deliveries.Select(CloneDelivery).ToList()
         };
 

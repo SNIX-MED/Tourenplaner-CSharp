@@ -34,6 +34,10 @@ internal static class TourNormalizer
         source.TrailerId = string.IsNullOrWhiteSpace(source.TrailerId) ? null : source.TrailerId.Trim();
         source.SecondaryVehicleId = string.IsNullOrWhiteSpace(source.SecondaryVehicleId) ? null : source.SecondaryVehicleId.Trim();
         source.SecondaryTrailerId = string.IsNullOrWhiteSpace(source.SecondaryTrailerId) ? null : source.SecondaryTrailerId.Trim();
+        source.AdditionalVehicles = (source.AdditionalVehicles ?? [])
+            .Where(x => x is not null && !string.IsNullOrWhiteSpace(x.VehicleId))
+            .Select(x => new TourVehicleAssignment(x.VehicleId.Trim(), string.IsNullOrWhiteSpace(x.TrailerId) ? null : x.TrailerId.Trim()))
+            .ToList();
         source.LoadPlanSourceSignature = (source.LoadPlanSourceSignature ?? string.Empty).Trim();
         source.EmployeeIds = source.EmployeeIds
             .Select(x => (x ?? string.Empty).Trim())
@@ -65,6 +69,7 @@ internal static class TourNormalizer
                 WidthMm = x.WidthMm,
                 DepthMm = x.DepthMm,
                 HeightMm = x.HeightMm,
+                WeightKg = x.WeightKg,
                 ProductIds = (x.ProductIds ?? []).Where(id => !string.IsNullOrWhiteSpace(id))
                     .Select(id => id.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
             })

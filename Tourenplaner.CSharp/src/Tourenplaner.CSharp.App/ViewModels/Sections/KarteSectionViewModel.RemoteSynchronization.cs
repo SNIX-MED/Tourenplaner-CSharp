@@ -164,7 +164,7 @@ public sealed partial class KarteSectionViewModel
     private static string TourRoutingSnapshot(TourRecord tour) => JsonSerializer.Serialize(new
     {
         tour.Date, tour.StartTime, tour.RouteMode, tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId,
-        tour.SecondaryTrailerId, tour.RouteGeometryPoints, tour.RouteGeometrySignature,
+        tour.SecondaryTrailerId, tour.AdditionalVehicles, tour.RouteGeometryPoints, tour.RouteGeometrySignature,
         tour.TravelTimeCache, tour.TravelTimeProfileCache,
         Stops = tour.Stops.OrderBy(s => s.Order).Select(s => new { s.Id, s.StopKind, s.Lat, s.Lng, s.Lon })
     });

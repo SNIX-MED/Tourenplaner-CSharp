@@ -89,6 +89,27 @@ public sealed class CreateTourAvailabilityTests
     }
 
     [Fact]
+    public void AdditionalVehiclesKeepTheirOptionalTrailersAndRequireDistinctResources()
+    {
+        var model = new CreateTourDialogViewModel(DateTime.Today.ToString("dd.MM.yyyy"), "Tour", "08", "00",
+            [new("v1", "Fahrzeug 1"), new("v2", "Fahrzeug 2"), new("v3", "Fahrzeug 3"), new("v4", "Fahrzeug 4")],
+            [new("t3", "Anhänger 3")],
+            [new("e1", "A", false), new("e2", "B", false), new("e3", "C", false), new("e4", "D", false)],
+            selectedVehicleId: "v1", selectedSecondaryVehicleId: "v2", selectedEmployeeIds: ["e1", "e2", "e3", "e4"]);
+
+        model.AddVehicleRow(new("v3", "t3"));
+        model.AddVehicleRow(new("v4", null));
+        Assert.True(model.TryBuildResult(out var result, out var error), error);
+        Assert.Equal("v2", result.SecondaryVehicleId);
+        Assert.Equal(new[] { "v3", "v4" }, result.AdditionalVehicles.Select(x => x.VehicleId));
+        Assert.Equal("t3", result.AdditionalVehicles[0].TrailerId);
+        Assert.True(string.IsNullOrEmpty(result.AdditionalVehicles[1].TrailerId));
+
+        model.AdditionalVehicleRows[1].Vehicle = model.SelectedSecondaryVehicle;
+        Assert.False(model.TryBuildResult(out _, out _));
+    }
+
+    [Fact]
     public void ChangingStartTimeRefreshesAvailability()
     {
         var date = DateTime.Today.ToString("dd.MM.yyyy");

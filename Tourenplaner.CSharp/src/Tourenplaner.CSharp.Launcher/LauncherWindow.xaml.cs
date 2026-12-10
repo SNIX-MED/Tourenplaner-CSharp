@@ -70,12 +70,7 @@ public partial class LauncherWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
-                this,
-                $"Der Tourenplaner konnte nicht gestartet werden.{Environment.NewLine}{Environment.NewLine}{ex.Message}",
-                "GAWELA Tourenplaner",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            new LauncherNoticeWindow(this, "Tourenplaner konnte nicht gestartet werden", ex.Message).ShowDialog();
             Application.Current.Shutdown(-1);
         }
     }
@@ -175,12 +170,7 @@ public partial class LauncherWindow : Window
             SetProgress(null, isIndeterminate: true);
             await Dispatcher.InvokeAsync(() =>
             {
-                MessageBox.Show(
-                    this,
-                    $"Das automatische Update konnte nicht abgeschlossen werden.{Environment.NewLine}{Environment.NewLine}{ex.Message}",
-                    "GAWELA Tourenplaner",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                new LauncherNoticeWindow(this, "Automatisches Update fehlgeschlagen", ex.Message).ShowDialog();
             }, DispatcherPriority.Normal, cancellationToken);
             return false;
         }

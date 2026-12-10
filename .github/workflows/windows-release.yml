@@ -69,10 +69,11 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $title = "Release $tag"
           $notes = @"
-          - Kalender mit vier Wochen, zentraler Navigation und direkt zugänglichen Touren
-          - Manuelle Kalendereinträge mit Von- und Bis-Zeit, Notizvorschau und direkter Bearbeitung
-          - Abwesenheiten und Fahrzeugausfälle direkt im Kalender bearbeiten
-          - WEBFLEET-Fahrerauswahl anhand verfügbarer Positionsdaten und aktuelle Lieferadressnamen in der Ankunftsanalyse
+          - Mehrere Zugfahrzeuge und optionale Anhänger pro Tour, inklusive Ladeplan und Verfügbarkeitsprüfung
+          - WEBFLEET-Synchronisierung an mehrere zugeordnete Geräte bei Touren mit mehreren Zugfahrzeugen
+          - Gemeinsame Packstücke für Auftrag und Ladeplan, Auswahl ganzer Packstücke bei Teillieferungen und Prüfung bestehender Platzierungen
+          - Stabile Zeitfenster beim Avisieren, optionale Produkthöhe und erweiterte Montageerkennung beim XML-Import
+          - Einheitliche Hinweise im Ladeplan und Launcher sowie automatische NuGet-Wiederherstellung für die Vorschau
           "@
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null

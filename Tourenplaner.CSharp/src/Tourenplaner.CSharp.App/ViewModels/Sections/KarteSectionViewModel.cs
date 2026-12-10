@@ -214,6 +214,7 @@ public sealed partial class KarteSectionViewModel : SectionViewModelBase
     private string _currentRouteTrailerId = string.Empty;
     private string _currentRouteSecondaryVehicleId = string.Empty;
     private string _currentRouteSecondaryTrailerId = string.Empty;
+    private List<TourVehicleAssignment> _currentRouteAdditionalVehicles = [];
     private List<AdditionalMaterialGroup> _additionalMaterialGroups = new();
     private List<TourAdditionalMaterial> _currentAdditionalMaterials = new();
     private int _mapRouteCapacityWarningThresholdPercent = AppSettings.DefaultMapRouteCapacityWarningThresholdPercent;
@@ -1125,7 +1126,8 @@ public sealed partial class KarteSectionViewModel : SectionViewModelBase
             return (order.Packages ?? []).Select(package => new DetailOrderPackageItem(
                     package.Id,
                     $"{(string.IsNullOrWhiteSpace(package.PackageType) ? "Packstück" : package.PackageType)}: {package.Name}",
-                    $"{package.WidthMm} × {package.DepthMm}{(package.HeightMm > 0 ? $" × {package.HeightMm}" : string.Empty)} mm",
+                    $"{package.WidthMm} × {package.DepthMm}{(package.HeightMm > 0 ? $" × {package.HeightMm}" : string.Empty)} mm" +
+                    (package.WeightKg is double weight ? $" · {weight:0.##} kg" : string.Empty),
                     items.Where(item => (package.ProductPositionIds ?? []).Contains(item.PositionId, StringComparer.OrdinalIgnoreCase)).ToList()))
                 .Where(package => package.Products.Count > 0).ToList();
         }

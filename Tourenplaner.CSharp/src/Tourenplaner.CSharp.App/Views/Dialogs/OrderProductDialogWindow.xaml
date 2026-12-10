@@ -98,7 +98,7 @@
                         <Grid Margin="0,4,0,0" Height="38"><TextBox Padding="10,0,34,0" Text="{Binding DepthMmText, UpdateSourceTrigger=PropertyChanged}" PreviewTextInput="OnDimensionPreviewTextInput" DataObject.Pasting="OnDimensionPasting"/><TextBlock Margin="0,0,10,0" HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextMuted}" Text="mm"/></Grid>
                     </StackPanel>
                     <StackPanel Grid.Column="4">
-                        <TextBlock Foreground="{DynamicResource Brush.TextMuted}" Text="Höhe (mm)" />
+                        <TextBlock Foreground="{DynamicResource Brush.TextMuted}" Text="Höhe (optional)" />
                         <Grid Margin="0,4,0,0" Height="38"><TextBox Padding="10,0,34,0" Text="{Binding HeightMmText, UpdateSourceTrigger=PropertyChanged}" PreviewTextInput="OnDimensionPreviewTextInput" DataObject.Pasting="OnDimensionPasting"/><TextBlock Margin="0,0,10,0" HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextMuted}" Text="mm"/></Grid>
                     </StackPanel>
                 </Grid>

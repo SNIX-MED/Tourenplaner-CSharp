@@ -55,6 +55,8 @@ public partial class CreateTourDialogWindow : Window
             selectedAdditionalMaterials,
             normalizeLegacyDefaultName: editTourId is not > 0);
         ViewModel.IsFull = existingTour?.IsFull == true;
+        foreach (var assignment in existingTour?.AdditionalVehicles ?? [])
+            ViewModel.AddVehicleRow(assignment);
         ViewModel.HasFixedDeliveryOrder = hasFixedDeliveryOrder;
         ViewModel.IsFixed = existingTour?.IsManuallyFixed == true;
         DataContext = ViewModel;
@@ -95,6 +97,31 @@ public partial class CreateTourDialogWindow : Window
     public CreateTourDialogViewModel ViewModel { get; }
 
     public CreateTourDialogResult? Result { get; private set; }
+
+    private void OnAddVehicleClicked(object sender, RoutedEventArgs e)
+    {
+        if (!ViewModel.UseSecondaryVehicle)
+        {
+            ViewModel.SelectedSecondaryVehicle = ViewModel.VehicleOptions.First();
+            ViewModel.SelectedSecondaryTrailer = ViewModel.TrailerOptions.First();
+            ViewModel.UseSecondaryVehicle = true;
+        }
+        else ViewModel.AddVehicleRow();
+    }
+
+    private void OnRemoveVehicleClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: TourVehicleRow row })
+            ViewModel.AdditionalVehicleRows.Remove(row);
+        else if (ViewModel.AdditionalVehicleRows.FirstOrDefault() is { } next)
+        {
+            ViewModel.SelectedSecondaryVehicle = next.Vehicle;
+            ViewModel.SelectedSecondaryTrailer = next.Trailer;
+            ViewModel.AdditionalVehicleRows.RemoveAt(0);
+        }
+        else
+            ViewModel.UseSecondaryVehicle = false;
+    }
 
     public bool ShowOpenOnMapButton { get; }
 
@@ -308,6 +335,15 @@ public sealed class CreateTourDialogViewModel : ObservableObject
     public List<TourLookupOption> VehicleOptions => _allVehicles;
 
     public List<TourLookupOption> TrailerOptions => _allTrailers;
+
+    public System.Collections.ObjectModel.ObservableCollection<TourVehicleRow> AdditionalVehicleRows { get; } = [];
+
+    public void AddVehicleRow(TourVehicleAssignment? assignment = null) =>
+        AdditionalVehicleRows.Add(new TourVehicleRow
+        {
+            Vehicle = VehicleOptions.FirstOrDefault(x => string.Equals(x.Id, assignment?.VehicleId, StringComparison.OrdinalIgnoreCase)) ?? VehicleOptions.First(),
+            Trailer = TrailerOptions.FirstOrDefault(x => string.Equals(x.Id, assignment?.TrailerId, StringComparison.OrdinalIgnoreCase)) ?? TrailerOptions.First()
+        });
 
     public List<SelectableEmployee> Employees => _allEmployees;
 
@@ -539,7 +575,22 @@ public sealed class CreateTourDialogViewModel : ObservableObject
             return false;
         }
 
+        var extraVehicles = AdditionalVehicleRows.Select(row =>
+            new TourVehicleAssignment(row.Vehicle?.Id ?? string.Empty, row.Trailer?.Id)).ToList();
+        var vehicleIds = new[] { primaryVehicleId, UseSecondaryVehicle ? secondaryVehicleId : null }
+            .OfType<string>().Concat(extraVehicles.Select(x => x.VehicleId)).ToList();
+        var trailerIds = new[] { SelectedTrailer?.Id, UseSecondaryVehicle ? secondaryTrailerId : null }
+            .Concat(extraVehicles.Select(x => x.TrailerId)).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+        if (vehicleIds.Any(string.IsNullOrWhiteSpace) ||
+            vehicleIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != vehicleIds.Count ||
+            trailerIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != trailerIds.Count)
+        {
+            error = "Bitte pro Kombination ein Fahrzeug auswählen und jedes Fahrzeug und jeden Anhänger nur einmal zuweisen.";
+            return false;
+        }
+
         if (SelectedVehicle?.IsAvailable == false || SelectedTrailer?.IsAvailable == false ||
+            AdditionalVehicleRows.Any(x => x.Vehicle?.IsAvailable == false || x.Trailer?.IsAvailable == false) ||
             (UseSecondaryVehicle && (SelectedSecondaryVehicle?.IsAvailable == false || SelectedSecondaryTrailer?.IsAvailable == false)) ||
             Employees.Any(x => x.IsSelected && !x.IsAvailable))
         {
@@ -554,9 +605,9 @@ public sealed class CreateTourDialogViewModel : ObservableObject
             return false;
         }
 
-        if (UseSecondaryVehicle && employees.Count < 2)
+        if (employees.Count < vehicleIds.Count)
         {
-            error = "Bei zwei Fahrzeugen müssen mindestens 2 Mitarbeiter ausgewählt werden.";
+            error = $"Für {vehicleIds.Count} Fahrzeuge müssen mindestens {vehicleIds.Count} Mitarbeiter ausgewählt werden.";
             return false;
         }
 
@@ -576,6 +627,7 @@ public sealed class CreateTourDialogViewModel : ObservableObject
             AdditionalMaterialOptions.Where(x => x.IsSelected).Select(x => x.CreateSnapshot()).ToList())
         {
             IsFull = IsFull,
+            AdditionalVehicles = extraVehicles,
             IsManuallyFixed = _isManuallyFixed
         };
         return true;
@@ -695,6 +747,12 @@ public sealed class TourLookupOption(string id, string label, IReadOnlyList<Reso
     }
 }
 public sealed record TourEmployeeOption(string Id, string Label, bool IsFavorite, IReadOnlyList<ResourceUnavailabilityPeriod>? UnavailabilityPeriods = null);
+public sealed class TourVehicleRow
+{
+    public TourLookupOption? Vehicle { get; set; }
+    public TourLookupOption? Trailer { get; set; }
+}
+
 public sealed record CreateTourDialogResult(
     string RouteName,
     string RouteDate,
@@ -708,6 +766,7 @@ public sealed record CreateTourDialogResult(
     bool EmployeeRecommendationConfirmed = false)
 {
     public bool IsFull { get; init; }
+    public IReadOnlyList<TourVehicleAssignment> AdditionalVehicles { get; init; } = [];
     public bool IsManuallyFixed { get; init; }
 
     public void ApplyFullStatusTo(TourRecord tour)

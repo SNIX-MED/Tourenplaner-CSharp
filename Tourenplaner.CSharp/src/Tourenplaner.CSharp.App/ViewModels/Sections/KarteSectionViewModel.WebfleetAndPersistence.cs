@@ -60,18 +60,29 @@ public sealed partial class KarteSectionViewModel
             Tourenplaner.CSharp.App.Services.AppMessageBox.Show("Keinem der für die Tour zugeordneten Mitarbeiter ist ein WEBFLEET-Gerät zugeordnet.", "WEBFLEET-Fahrer prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        var driver = driverCandidates[0];
+        var allowAll = tour.GetVehicleIds().Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1 &&
+                       driverCandidates.Select(x => x.WebfleetObjectUid).Distinct(StringComparer.Ordinal).Count() > 1;
+        IReadOnlyList<Employee> selectedDrivers = [driverCandidates[0]];
+        var syncAll = false;
         if (driverCandidates.Count > 1)
         {
-            var dialog = new WebfleetDriverSelectionDialogWindow(driverCandidates) { Owner = System.Windows.Application.Current?.MainWindow };
-            if (dialog.ShowDialog() != true || dialog.SelectedDriver is null) return;
-            driver = dialog.SelectedDriver;
+            var dialog = new WebfleetDriverSelectionDialogWindow(driverCandidates, allowAll) { Owner = System.Windows.Application.Current?.MainWindow };
+            if (dialog.ShowDialog() != true) return;
+            syncAll = dialog.AllSelected;
+            selectedDrivers = syncAll ? driverCandidates : [dialog.SelectedDriver!];
         }
-        var vehicle = new Vehicle { Id = driver.Id, Name = driver.DisplayName, WebfleetObjectUid = driver.WebfleetObjectUid, WebfleetObjectNumber = driver.WebfleetObjectNumber };
+        var vehicles = selectedDrivers.DistinctBy(driver => driver.WebfleetObjectUid, StringComparer.Ordinal)
+            .Select(driver => new Vehicle { Id = driver.Id, Name = driver.DisplayName, WebfleetObjectUid = driver.WebfleetObjectUid, WebfleetObjectNumber = driver.WebfleetObjectNumber })
+            .ToList();
+        var primaryUid = tour.WebfleetDispatch?.ObjectUid;
+        if (string.IsNullOrWhiteSpace(primaryUid)) primaryUid = vehicles[0].WebfleetObjectUid;
+        var targets = vehicles.Select(vehicle => (Vehicle: vehicle, Additional:
+            !string.Equals(vehicle.WebfleetObjectUid, primaryUid, StringComparison.Ordinal) &&
+            (syncAll || tour.WebfleetDispatch?.AdditionalDevices.ContainsKey(vehicle.WebfleetObjectUid) == true))).ToList();
         var currentOrders = await _orderRepository.GetAllAsync(cancellationToken);
         var destinationsBeforeConfirmation = TourAddressReviewService.DestinationSnapshot([tour], currentOrders);
         var dispatch = new WebfleetTourDispatchService(currentOrders, _companyLocation);
-        var errors = dispatch.Validate(tour, vehicle);
+        var errors = targets.SelectMany(target => dispatch.Validate(tour, target.Vehicle)).Distinct().ToList();
         if (errors.Count > 0)
         {
             Tourenplaner.CSharp.App.Services.AppMessageBox.Show(string.Join(Environment.NewLine, errors), "WEBFLEET-Versand prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -79,18 +90,24 @@ public sealed partial class KarteSectionViewModel
         }
 
         var webfleetClient = new WebfleetConnectService();
-        var synchronization = await dispatch.PreviewSynchronizationAsync(tour, vehicle!, webfleet, webfleetClient, cancellationToken);
-        if (!synchronization.HasChanges)
+        var previews = new List<(Vehicle Vehicle, bool Additional, WebfleetTourSyncResult Result)>();
+        foreach (var target in targets)
         {
-            StatusText = $"WEBFLEET: Alle {synchronization.UnchangedCount} Tourstopps sind bereits aktuell.";
+            var preview = await dispatch.PreviewSynchronizationAsync(tour, target.Vehicle, webfleet, webfleetClient, cancellationToken, target.Additional);
+            previews.Add((target.Vehicle, target.Additional, preview));
+        }
+        if (previews.All(preview => !preview.Result.HasChanges))
+        {
+            StatusText = "WEBFLEET: Alle ausgewählten Geräte sind bereits aktuell.";
             return;
         }
 
-        var synchronizationMessage = $"Tour \"{tour.Name}\" mit \"{vehicle.Name}\" synchronisieren?{Environment.NewLine}{Environment.NewLine}" +
-            $"Neu: {synchronization.CreateCount}{Environment.NewLine}" +
-            $"Aktualisieren: {synchronization.UpdateCount}{Environment.NewLine}" +
-            $"Unverändert: {synchronization.UnchangedCount}{Environment.NewLine}" +
-            $"Aus WEBFLEET löschen: {synchronization.DeleteCount}";
+        var synchronizationMessage = $"Tour \"{tour.Name}\" synchronisieren?{Environment.NewLine}{Environment.NewLine}" +
+            string.Join(Environment.NewLine, previews.Select(preview =>
+                $"{preview.Vehicle.Name}: {preview.Result.CreateCount} neu, {preview.Result.UpdateCount} aktualisieren, " +
+                $"{preview.Result.UnchangedCount} unverändert, {preview.Result.DeleteCount} löschen"));
+        if (syncAll)
+            synchronizationMessage += $"{Environment.NewLine}{Environment.NewLine}Die Aufträge können auf jedem Gerät separat gestartet werden.";
         if (Tourenplaner.CSharp.App.Services.AppMessageBox.Show(synchronizationMessage, "WEBFLEET-Tour synchronisieren", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
@@ -113,15 +130,20 @@ public sealed partial class KarteSectionViewModel
             return;
         }
         dispatch = new WebfleetTourDispatchService(currentOrders, _companyLocation);
-        errors = dispatch.Validate(tour, vehicle);
+        errors = targets.SelectMany(target => dispatch.Validate(tour, target.Vehicle)).Distinct().ToList();
         if (errors.Count > 0)
         {
             Tourenplaner.CSharp.App.Services.AppMessageBox.Show(string.Join(Environment.NewLine, errors), "WEBFLEET-Versand prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        await dispatch.DispatchAsync(tour, vehicle!, webfleet, webfleetClient, cancellationToken);
-        await _tourRepository.SaveAsync(tours, cancellationToken);
-        StatusText = tour.WebfleetDispatch.LastMessage;
+        var messages = new List<string>();
+        foreach (var target in previews.OrderBy(preview => preview.Additional))
+        {
+            var result = await dispatch.DispatchAsync(latestTour, target.Vehicle, webfleet, webfleetClient, cancellationToken, target.Additional);
+            await _tourRepository.SaveAsync(latestTours, cancellationToken);
+            messages.Add(result.LastMessage);
+        }
+        StatusText = string.Join(Environment.NewLine, messages);
         await RefreshAfterLocalMutationAsync(tour.Id);
     }
 

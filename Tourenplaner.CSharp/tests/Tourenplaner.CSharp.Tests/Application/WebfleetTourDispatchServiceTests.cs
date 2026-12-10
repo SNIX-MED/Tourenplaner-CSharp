@@ -47,7 +47,7 @@ public sealed class WebfleetTourDispatchServiceTests
         string[] remote = ["T42-1-221899", "T42-2-221989", "T42-3-222000", "T420-3-222000", "unrelated"];
         var removed = (List<string>)typeof(WebfleetTourDispatchService)
             .GetMethod("FindObsoleteOrderIds", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [42, dispatch, desired, remote])!;
+            .Invoke(null, [42, dispatch, desired, remote, null])!;
         Assert.Equal(new[] { "T42-3-222000" }, removed);
     }
 
@@ -60,7 +60,7 @@ public sealed class WebfleetTourDispatchServiceTests
         string[] remote = ["T42-1-A", "T42-2-B", "T42-3-C", "T42-2-C", "T420-1-A", "customer-order"];
         var removed = (List<string>)typeof(WebfleetTourDispatchService)
             .GetMethod("FindObsoleteOrderIds", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [42, dispatch, desired, remote])!;
+            .Invoke(null, [42, dispatch, desired, remote, null])!;
         Assert.Equal(new[] { "T42-2-B", "T42-3-C" }, removed.OrderBy(id => id));
     }
 
@@ -70,8 +70,25 @@ public sealed class WebfleetTourDispatchServiceTests
         string[] remote = ["T42-1-A", "T00042-002-B", "T42-3", "T43-1-A"];
         var removed = (List<string>)typeof(WebfleetTourDispatchService)
             .GetMethod("FindObsoleteOrderIds", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [42, new WebfleetDispatchRecord(), new HashSet<string>(), remote])!;
+            .Invoke(null, [42, new WebfleetDispatchRecord(), new HashSet<string>(), remote, null])!;
         Assert.Equal(remote.Take(3).OrderBy(id => id), removed.OrderBy(id => id));
+    }
+
+    [Fact]
+    public void AdditionalDeviceCleanupOnlyRemovesOrdersForThatTourAndDevice()
+    {
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var prefixMethod = typeof(WebfleetTourDispatchService).GetMethod("BuildDeviceOrderPrefix", flags)!;
+        string Prefix(int tourId, string device) => (string)prefixMethod.Invoke(null, [tourId, device])!;
+        var prefix = Prefix(42, "device-b");
+        var desiredId = prefix + "000000";
+        var obsoleteId = prefix + "000001";
+        string[] remote = [desiredId, obsoleteId, Prefix(42, "device-c") + "000001", Prefix(43, "device-b") + "000001", "T42-2-B"];
+        var removed = (List<string>)typeof(WebfleetTourDispatchService)
+            .GetMethod("FindObsoleteOrderIds", flags)!
+            .Invoke(null, [42, new WebfleetDispatchRecord(), new HashSet<string> { desiredId }, remote, prefix])!;
+        Assert.Equal(20, desiredId.Length);
+        Assert.Equal(obsoleteId, Assert.Single(removed));
     }
 
     [Theory]

@@ -320,6 +320,23 @@ public sealed class OrderDeliveryServiceTests
     }
 
     [Fact]
+    public void TryValidateRejectsDividingAnExistingPackageAcrossDeliveries()
+    {
+        var order = NewOrder(5);
+        order.Packages = [new() { Name = "Palette", ProductPositionIds = ["P-1"] }];
+        order.Deliveries =
+        [
+            new() { Id = "D1", SequenceNumber = 1, Lines = [new() { OrderProductPositionId = "P-1", Quantity = 2 }] },
+            new() { Id = "D2", SequenceNumber = 2, Lines = [new() { OrderProductPositionId = "P-1", Quantity = 3 }] }
+        ];
+
+        Assert.False(_service.TryValidate(order, out var error));
+        Assert.Contains("Palette", error);
+        order.Packages.Clear();
+        Assert.True(_service.TryValidate(order, out error), error);
+    }
+
+    [Fact]
     public void TryValidate_RejectsIncompleteDistributionAcrossTwoDeliveries()
     {
         var order = NewOrder(5);

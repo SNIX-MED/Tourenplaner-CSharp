@@ -339,6 +339,8 @@ public sealed class OrdersSectionViewModel : SectionViewModelBase
             return;
         }
 
+        var existing = order;
+        order = OrderEditPersistenceService.CreateCandidate(existing);
         OrderDelivery? previousSingleDelivery = null;
         if (_deliveryService.CanSplitSingleDelivery(order))
         {
@@ -348,10 +350,6 @@ public sealed class OrdersSectionViewModel : SectionViewModelBase
         var dialog = new OrderDeliveryDialogWindow(order) { Owner = System.Windows.Application.Current?.MainWindow };
         if (dialog.ShowDialog() != true || dialog.ResultLines is null)
         {
-            if (previousSingleDelivery is not null)
-            {
-                order.Deliveries = [previousSingleDelivery];
-            }
             return;
         }
         var delivery = _deliveryService.Create(order, dialog.ResultLines, dialog.Delivery1PlannedDate, dialog.Delivery1Notes);
@@ -372,6 +370,12 @@ public sealed class OrdersSectionViewModel : SectionViewModelBase
             remainderDelivery.Notes = dialog.Delivery2Notes;
         }
         _deliveryService.DistributeOrderNotesToDeliveries(order);
+        if (!_deliveryService.TryValidateUpdate(existing, order, out var validationError))
+        {
+            AppMessageBox.Show(System.Windows.Application.Current?.MainWindow, validationError,
+                "Teillieferungen prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         if (!await SaveOrderAsync(order))
         {
             return;
@@ -1468,7 +1472,7 @@ public sealed class OrdersSectionViewModel : SectionViewModelBase
             Packages = (source.Packages ?? []).Select(p => new OrderPackageInfo
             {
                 Id = p.Id, Name = p.Name, PackageType = p.PackageType, WidthMm = p.WidthMm,
-                DepthMm = p.DepthMm, HeightMm = p.HeightMm,
+                DepthMm = p.DepthMm, HeightMm = p.HeightMm, WeightKg = p.WeightKg,
                 ProductPositionIds = (p.ProductPositionIds ?? []).ToList()
             }).ToList(),
             Deliveries = (source.Deliveries ?? []).Select(d => new OrderDelivery

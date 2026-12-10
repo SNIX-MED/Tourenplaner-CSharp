@@ -9,6 +9,7 @@ public sealed class WebfleetDispatchRecord
     public DateTimeOffset? LastStatusCheckUtc { get; set; }
     public string LastMessage { get; set; } = string.Empty;
     public List<WebfleetStopDispatchRecord> Stops { get; set; } = new();
+    public Dictionary<string, WebfleetDispatchRecord> AdditionalDevices { get; set; } = new();
 }
 
 public sealed class WebfleetStopDispatchRecord

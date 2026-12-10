@@ -201,17 +201,17 @@ public partial class ManualOrderDialogWindow : Window
         if (products.Count < 2) return;
         var dialog = new LoadPlanPackageDialogWindow($"Packstück {ViewModel.OrderPackages.Count + 1}") { Owner = this };
         if (dialog.ShowDialog() == true)
-            ViewModel.CreatePackage(dialog.PackageName, dialog.PackageType, dialog.WidthMm, dialog.DepthMm, dialog.HeightMm, products);
+            ViewModel.CreatePackage(dialog.PackageName, dialog.PackageType, dialog.WidthMm, dialog.DepthMm, dialog.HeightMm, products, dialog.WeightKg);
     }
 
     private void OnEditOrderPackageClicked(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not OrderPackageInput package) return;
         var dialog = new LoadPlanPackageDialogWindow(package.Name, package.PackageType,
-            package.WidthMm, package.DepthMm, package.HeightMm) { Owner = this };
+            package.WidthMm, package.DepthMm, package.HeightMm, package.WeightKg) { Owner = this };
         if (dialog.ShowDialog() == true)
             ViewModel.UpdatePackage(package, dialog.PackageName, dialog.PackageType,
-                dialog.WidthMm, dialog.DepthMm, dialog.HeightMm);
+                dialog.WidthMm, dialog.DepthMm, dialog.HeightMm, dialog.WeightKg);
     }
 
     private void OnDissolveOrderPackageClicked(object sender, RoutedEventArgs e)
@@ -571,17 +571,17 @@ public sealed class ManualOrderDialogViewModel : INotifyPropertyChanged
         _selectedProductLines.Where(product => !product.RequiresNoVehicleSpace && !IsProductPackaged(product.PositionId)).ToList();
 
     public void CreatePackage(string name, string packageType, int widthMm, int depthMm, int heightMm,
-        IReadOnlyList<ProductLineInput> products)
+        IReadOnlyList<ProductLineInput> products, double? weightKg = null)
     {
         OrderPackages.Add(new OrderPackageInput(Guid.NewGuid().ToString("N"), name, packageType,
-            widthMm, depthMm, heightMm, products));
+            widthMm, depthMm, heightMm, products, weightKg));
         RefreshPackagePresentation();
     }
 
     public void UpdatePackage(OrderPackageInput package, string name, string packageType,
-        int widthMm, int depthMm, int heightMm)
+        int widthMm, int depthMm, int heightMm, double? weightKg = null)
     {
-        package.Update(name, packageType, widthMm, depthMm, heightMm);
+        package.Update(name, packageType, widthMm, depthMm, heightMm, weightKg);
     }
 
     public void DissolvePackage(OrderPackageInput package)
@@ -990,6 +990,15 @@ public sealed class ManualOrderDialogViewModel : INotifyPropertyChanged
             XmlNewOrderWasPlanned = _existingXmlNewOrderWasPlanned
         };
 
+        var candidate = order;
+        var invalidPackage = candidate.Packages.FirstOrDefault(package =>
+            !Tourenplaner.CSharp.Application.Services.OrderDeliveryService.IsPackageWithinOneDelivery(candidate, package.ProductPositionIds));
+        if (invalidPackage is not null)
+        {
+            error = $"Die Produkte des Packstücks «{invalidPackage.Name}» müssen vollständig derselben Lieferung zugeordnet sein.";
+            order = null;
+            return false;
+        }
         return true;
     }
 
@@ -1444,7 +1453,7 @@ public sealed class OrderPackageInput : INotifyPropertyChanged
     private int _heightMm;
 
     public OrderPackageInput(string id, string name, string packageType, int widthMm, int depthMm,
-        int heightMm, IEnumerable<ProductLineInput> products)
+        int heightMm, IEnumerable<ProductLineInput> products, double? weightKg = null)
     {
         Id = id;
         _name = name;
@@ -1452,6 +1461,7 @@ public sealed class OrderPackageInput : INotifyPropertyChanged
         _widthMm = widthMm;
         _depthMm = depthMm;
         _heightMm = heightMm;
+        WeightKg = weightKg;
         Products = new ObservableCollection<ProductLineInput>(products);
     }
 
@@ -1462,14 +1472,16 @@ public sealed class OrderPackageInput : INotifyPropertyChanged
     public int WidthMm => _widthMm;
     public int DepthMm => _depthMm;
     public int HeightMm => _heightMm;
+    public double? WeightKg { get; private set; }
     public ObservableCollection<ProductLineInput> Products { get; }
     public IReadOnlyList<string> ProductPositionIds => Products.Select(product => product.PositionId).ToList();
     public string Heading => $"{(string.IsNullOrWhiteSpace(PackageType) ? "Packstück" : PackageType)}: {Name}";
-    public string Summary => $"{WidthMm} × {DepthMm}{(HeightMm > 0 ? $" × {HeightMm}" : string.Empty)} mm · {Products.Count} Produkte · {Products.Sum(product => product.TotalWeightKg):0.##} kg";
+    public string Summary => $"{WidthMm} × {DepthMm}{(HeightMm > 0 ? $" × {HeightMm}" : string.Empty)} mm · {Products.Count} Produkte · {(WeightKg ?? Products.Sum(product => product.TotalWeightKg)):0.##} kg";
 
-    public void Update(string name, string packageType, int widthMm, int depthMm, int heightMm)
+    public void Update(string name, string packageType, int widthMm, int depthMm, int heightMm, double? weightKg = null)
     {
         _name = name; _packageType = packageType; _widthMm = widthMm; _depthMm = depthMm; _heightMm = heightMm;
+        WeightKg = weightKg;
         foreach (var property in new[] { nameof(Name), nameof(PackageType), nameof(WidthMm), nameof(DepthMm), nameof(HeightMm), nameof(Heading), nameof(Summary) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
     }
@@ -1485,11 +1497,11 @@ public sealed class OrderPackageInput : INotifyPropertyChanged
     public OrderPackageInfo ToOrderPackageInfo() => new()
     {
         Id = Id, Name = Name, PackageType = PackageType, WidthMm = WidthMm, DepthMm = DepthMm,
-        HeightMm = HeightMm, ProductPositionIds = ProductPositionIds.ToList()
+        HeightMm = HeightMm, WeightKg = WeightKg, ProductPositionIds = ProductPositionIds.ToList()
     };
 
     public static OrderPackageInput FromOrderPackageInfo(OrderPackageInfo package, IEnumerable<ProductLineInput> products) =>
-        new(package.Id, package.Name, package.PackageType, package.WidthMm, package.DepthMm, package.HeightMm, products);
+        new(package.Id, package.Name, package.PackageType, package.WidthMm, package.DepthMm, package.HeightMm, products, package.WeightKg);
 }
 
 public sealed class ProductLineInput : INotifyPropertyChanged

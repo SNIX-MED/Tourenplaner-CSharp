@@ -14,6 +14,15 @@ if not exist "%SOLUTION_PATH%" (
     exit /b 1
 )
 
+echo Stelle NuGet-Pakete fuer die Vorschau wieder her...
+dotnet restore "%SOLUTION_PATH%" -v minimal -p:NuGetAudit=false
+if errorlevel 1 (
+    echo.
+    echo NuGet-Paketwiederherstellung fehlgeschlagen. Vorschau wird nicht gestartet.
+    pause
+    exit /b 1
+)
+
 rem Eine laufende Vorschau kann noch den alten Programmstand anzeigen und
 rem gleichzeitig Builddateien sperren. Vor jedem Neubau daher gezielt beenden.
 tasklist /FI "IMAGENAME eq Tourenplaner.CSharp.App.exe" 2>NUL | find /I "Tourenplaner.CSharp.App.exe" >NUL

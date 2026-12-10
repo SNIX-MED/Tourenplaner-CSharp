@@ -1250,7 +1250,7 @@ public sealed partial class KarteSectionViewModel
             _currentRouteVehicleId,
             _currentRouteTrailerId,
             _currentRouteSecondaryVehicleId,
-            _currentRouteSecondaryTrailerId);
+            _currentRouteSecondaryTrailerId, _currentRouteAdditionalVehicles);
         return ResolveRoutePolylineColorHex(totalWeightKg, assignments);
     }
 
@@ -3040,7 +3040,7 @@ public sealed partial class KarteSectionViewModel
                 return;
             }
 
-            var availabilityError = await BuildAvailabilityErrorAsync(routeDate, startTime, vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, employeeIds);
+            var availabilityError = await BuildAvailabilityErrorAsync(routeDate, startTime, vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, employeeIds, tourDetails?.AdditionalVehicles);
             if (!string.IsNullOrWhiteSpace(availabilityError))
             {
                 Tourenplaner.CSharp.App.Services.AppMessageBox.Show(availabilityError, "Ausfall prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -3054,7 +3054,7 @@ public sealed partial class KarteSectionViewModel
                 return;
             }
 
-            if (!ConfirmCapacityWarning(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, additionalMaterials))
+            if (!ConfirmCapacityWarning(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, additionalMaterials, tourDetails?.AdditionalVehicles))
             {
                 return;
             }
@@ -3081,6 +3081,7 @@ public sealed partial class KarteSectionViewModel
             tour.TrailerId = string.IsNullOrWhiteSpace(trailerId) ? null : trailerId.Trim();
             tour.SecondaryVehicleId = string.IsNullOrWhiteSpace(secondaryVehicleId) ? null : secondaryVehicleId.Trim();
             tour.SecondaryTrailerId = string.IsNullOrWhiteSpace(secondaryTrailerId) ? null : secondaryTrailerId.Trim();
+            tour.AdditionalVehicles = tourDetails?.AdditionalVehicles.ToList() ?? tour.AdditionalVehicles;
             tour.EmployeeIds = (employeeIds ?? [])
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x.Trim())
@@ -3203,6 +3204,7 @@ public sealed partial class KarteSectionViewModel
 
             var existingTour = tours[index];
             EnsureTourEditVersionIsCurrent(existingTour);
+            var additionalVehicles = tourDetails?.AdditionalVehicles ?? existingTour.AdditionalVehicles;
             if (!hasDraftRouteStops && !isOverviewEdit && !isSavedDetailsEdit)
             {
                 Tourenplaner.CSharp.App.Services.AppMessageBox.Show(
@@ -3213,7 +3215,7 @@ public sealed partial class KarteSectionViewModel
                 return;
             }
 
-            var availabilityError = await BuildAvailabilityErrorAsync(routeDate, startTime, vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, employeeIds);
+            var availabilityError = await BuildAvailabilityErrorAsync(routeDate, startTime, vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, employeeIds, additionalVehicles);
             if (!DetailsSessionIsCurrent()) return;
             if (!string.IsNullOrWhiteSpace(availabilityError))
             {
@@ -3229,7 +3231,7 @@ public sealed partial class KarteSectionViewModel
                 return;
             }
 
-            if (!ConfirmCapacityWarning(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, additionalMaterials))
+            if (!ConfirmCapacityWarning(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, additionalMaterials, additionalVehicles))
             {
                 return;
             }
@@ -3300,6 +3302,7 @@ public sealed partial class KarteSectionViewModel
             updated.TrailerId = string.IsNullOrWhiteSpace(trailerId) ? null : trailerId.Trim();
             updated.SecondaryVehicleId = string.IsNullOrWhiteSpace(secondaryVehicleId) ? null : secondaryVehicleId.Trim();
             updated.SecondaryTrailerId = string.IsNullOrWhiteSpace(secondaryTrailerId) ? null : secondaryTrailerId.Trim();
+            updated.AdditionalVehicles = additionalVehicles.ToList();
             updated.EmployeeIds = (employeeIds ?? [])
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x.Trim())
@@ -3616,6 +3619,7 @@ public sealed partial class KarteSectionViewModel
             TrailerId = string.IsNullOrWhiteSpace(source.TrailerId) ? null : source.TrailerId.Trim(),
             SecondaryVehicleId = string.IsNullOrWhiteSpace(source.SecondaryVehicleId) ? null : source.SecondaryVehicleId.Trim(),
             SecondaryTrailerId = string.IsNullOrWhiteSpace(source.SecondaryTrailerId) ? null : source.SecondaryTrailerId.Trim(),
+            AdditionalVehicles = source.AdditionalVehicles.ToList(),
             IsArchived = source.IsArchived,
             IsFull = source.IsFull,
             IsManuallyFixed = source.IsManuallyFixed,
@@ -3664,6 +3668,7 @@ public sealed partial class KarteSectionViewModel
             WidthMm = item.WidthMm,
             DepthMm = item.DepthMm,
             HeightMm = item.HeightMm,
+            WeightKg = item.WeightKg,
             ProductIds = (item.ProductIds ?? []).ToList()
         }).ToList();
 
@@ -3744,6 +3749,7 @@ public sealed partial class KarteSectionViewModel
         _currentRouteTrailerId = (tour.TrailerId ?? string.Empty).Trim();
         _currentRouteSecondaryVehicleId = (tour.SecondaryVehicleId ?? string.Empty).Trim();
         _currentRouteSecondaryTrailerId = (tour.SecondaryTrailerId ?? string.Empty).Trim();
+        _currentRouteAdditionalVehicles = tour.AdditionalVehicles.ToList();
         _currentAdditionalMaterials = CloneAdditionalMaterials(tour.AdditionalMaterials);
         OnPropertyChanged(nameof(CurrentRouteAppliedMaxSpeedKmh));
         OnPropertyChanged(nameof(HasCurrentRouteAppliedMaxSpeed));
@@ -4537,8 +4543,8 @@ public sealed partial class KarteSectionViewModel
             string.IsNullOrWhiteSpace(RouteName) ? "Aktuelle Route" : RouteName.Trim(),
             string.IsNullOrWhiteSpace(RouteDate) ? string.Empty : RouteDate.Trim(),
             $"{NormalizeTimePart(RouteStartHour, 23)}:{NormalizeTimePart(RouteStartMinute, 59)}",
-            JoinExportLabels(ResolveVehicleLabel(_currentRouteVehicleId), ResolveVehicleLabel(_currentRouteSecondaryVehicleId)),
-            JoinExportLabels(ResolveTrailerLabel(_currentRouteTrailerId), ResolveTrailerLabel(_currentRouteSecondaryTrailerId)),
+            JoinExportLabels([ResolveVehicleLabel(_currentRouteVehicleId), ResolveVehicleLabel(_currentRouteSecondaryVehicleId), .. _currentRouteAdditionalVehicles.Select(x => ResolveVehicleLabel(x.VehicleId))]),
+            JoinExportLabels([ResolveTrailerLabel(_currentRouteTrailerId), ResolveTrailerLabel(_currentRouteSecondaryTrailerId), .. _currentRouteAdditionalVehicles.Select(x => ResolveTrailerLabel(x.TrailerId))]),
             stops,
             googleMapsPoints,
             _routeGeometryPoints.ToList(),
@@ -4868,6 +4874,7 @@ public sealed partial class KarteSectionViewModel
         _currentRouteTrailerId = string.Empty;
         _currentRouteSecondaryVehicleId = string.Empty;
         _currentRouteSecondaryTrailerId = string.Empty;
+        _currentRouteAdditionalVehicles = [];
         _currentAdditionalMaterials.Clear();
         OnPropertyChanged(nameof(CurrentRouteAppliedMaxSpeedKmh));
         OnPropertyChanged(nameof(HasCurrentRouteAppliedMaxSpeed));
@@ -5205,6 +5212,7 @@ public sealed partial class KarteSectionViewModel
         var summaryTrailerId = _currentRouteTrailerId;
         var summarySecondaryVehicleId = _currentRouteSecondaryVehicleId;
         var summarySecondaryTrailerId = _currentRouteSecondaryTrailerId;
+        var summaryAdditionalVehicles = _currentRouteAdditionalVehicles;
 
         var hasRouteStops = RouteStops.Any(IsOrderStop);
         var selectedOverviewTour = !hasRouteStops && _activeTourId <= 0 && _selectedTourOverviewId > 0
@@ -5219,6 +5227,7 @@ public sealed partial class KarteSectionViewModel
             summaryTrailerId = (selectedOverviewTour.TrailerId ?? string.Empty).Trim();
             summarySecondaryVehicleId = (selectedOverviewTour.SecondaryVehicleId ?? string.Empty).Trim();
             summarySecondaryTrailerId = (selectedOverviewTour.SecondaryTrailerId ?? string.Empty).Trim();
+            summaryAdditionalVehicles = selectedOverviewTour.AdditionalVehicles;
             totalWeightKg = ResolveSavedTourTotalWeightKg(selectedOverviewTour);
         }
 
@@ -5228,7 +5237,7 @@ public sealed partial class KarteSectionViewModel
             summaryVehicleId,
             summaryTrailerId,
             summarySecondaryVehicleId,
-            summarySecondaryTrailerId);
+            summarySecondaryTrailerId, summaryAdditionalVehicles);
         var loadSummaryParts = new List<string>();
         for (var i = 0; i < assignments.Count; i++)
         {
@@ -5347,7 +5356,7 @@ public sealed partial class KarteSectionViewModel
                     tour.VehicleId,
                     tour.TrailerId,
                     tour.SecondaryVehicleId,
-                    tour.SecondaryTrailerId);
+                    tour.SecondaryTrailerId, tour.AdditionalVehicles);
                 var totalWeightKg = ResolveSavedTourTotalWeightKg(tour);
                 var colorHex = ResolvePlannedTourOverlayColorHex(tour.Id);
                 var warningOutlineColorHex = HasRouteCapacityWarning(totalWeightKg, assignments)
@@ -5629,11 +5638,11 @@ public sealed partial class KarteSectionViewModel
             MessageBoxImage.Warning) == MessageBoxResult.Yes;
     }
 
-    private bool ConfirmCapacityWarning(string? vehicleId, string? trailerId, string? secondaryVehicleId, string? secondaryTrailerId, IReadOnlyList<TourAdditionalMaterial>? additionalMaterials = null)
+    private bool ConfirmCapacityWarning(string? vehicleId, string? trailerId, string? secondaryVehicleId, string? secondaryTrailerId, IReadOnlyList<TourAdditionalMaterial>? additionalMaterials = null, IReadOnlyList<TourVehicleAssignment>? additionalVehicles = null)
     {
         var totalWeightKg = ResolveDraftRouteOrderWeightKg();
         totalWeightKg += ResolveAdditionalMaterialWeightKg(additionalMaterials ?? _currentAdditionalMaterials);
-        var assignments = BuildVehicleAssignments(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId);
+        var assignments = BuildVehicleAssignments(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, additionalVehicles);
         var warning = TourCapacityWarningService.EvaluateFleet(_vehicleData, assignments, totalWeightKg);
         if (!warning.IsOverCapacity)
         {
@@ -5651,7 +5660,7 @@ public sealed partial class KarteSectionViewModel
         string? vehicleId,
         string? trailerId,
         string? secondaryVehicleId,
-        string? secondaryTrailerId)
+        string? secondaryTrailerId, IReadOnlyList<TourVehicleAssignment>? additionalVehicles = null)
     {
         var items = new List<(string VehicleId, string TrailerId)>
         {
@@ -5659,7 +5668,7 @@ public sealed partial class KarteSectionViewModel
             ((secondaryVehicleId ?? string.Empty).Trim(), (secondaryTrailerId ?? string.Empty).Trim())
         };
 
-        return items
+        return items.Concat((additionalVehicles ?? []).Select(x => (VehicleId: x.VehicleId, TrailerId: x.TrailerId ?? string.Empty)))
             .Where(x => !string.IsNullOrWhiteSpace(x.VehicleId) || !string.IsNullOrWhiteSpace(x.TrailerId))
             .GroupBy(x => $"{x.VehicleId}|{x.TrailerId}", StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
@@ -5718,7 +5727,7 @@ public sealed partial class KarteSectionViewModel
         string? trailerId,
         string? secondaryVehicleId,
         string? secondaryTrailerId,
-        IReadOnlyList<string> employeeIds)
+        IReadOnlyList<string> employeeIds, IReadOnlyList<TourVehicleAssignment>? additionalVehicles = null)
     {
         var date = ResourceAvailabilityService.ParseDate(routeDate);
         if (!date.HasValue)
@@ -5748,7 +5757,7 @@ public sealed partial class KarteSectionViewModel
             }
         }
 
-        foreach (var assignment in BuildVehicleAssignments(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId))
+        foreach (var assignment in BuildVehicleAssignments(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, additionalVehicles))
         {
             var vehicle = vehicleData.Vehicles.FirstOrDefault(x => string.Equals(x.Id, assignment.VehicleId, StringComparison.OrdinalIgnoreCase));
             if (vehicle is not null && ResourceAvailabilityService.IsUnavailableAt(vehicle.UnavailabilityPeriods, date.Value, routeTime))
@@ -5965,7 +5974,7 @@ public sealed partial class KarteSectionViewModel
         .Where(order => order is not null).Cast<LoadPlanOrderItem>().ToList();
 
     private List<LoadPlanAreaItem> BuildCurrentLoadPlanAreas(TourRecord tour) =>
-        BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId)
+        BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId, tour.AdditionalVehicles)
             .SelectMany((assignment, index) => BuildLoadPlanAreas(assignment.VehicleId, assignment.TrailerId, index + 1))
             .ToList();
 
@@ -5992,10 +6001,11 @@ public sealed partial class KarteSectionViewModel
             : BuildCurrentLoadPlanOrders();
         var packages = BuildEffectiveLoadPlanPackages(tour, orders);
         LoadPlanWindow.LoadPackages(orders, packages);
+        var areas = BuildCurrentLoadPlanAreas(tour);
+        var placementItems = LoadPlanWindow.EnumeratePlacementItems(orders, BuildLoadPlanAdditionalMaterials(tour)).ToList();
         var preview = LoadPlanPreviewDrawing.Create(
-            BuildCurrentLoadPlanAreas(tour),
-            LoadPlanWindow.EnumeratePlacementItems(orders, BuildLoadPlanAdditionalMaterials(tour)),
-            GetCurrentLoadPlanPlacements(tour, packages));
+            areas, placementItems,
+            LoadPlanSurfaceControl.RevalidatePackagePlacements(GetCurrentLoadPlanPlacements(tour, packages), placementItems, areas));
         return (tour.AdditionalMaterials ?? []).Any(group => group.RequiresLoadingSpace &&
             (ResolveAdditionalMaterialGroupWidth(group) <= 0 || ResolveAdditionalMaterialGroupDepth(group) <= 0))
             ? preview with { IsIncomplete = true }
@@ -6023,7 +6033,8 @@ public sealed partial class KarteSectionViewModel
                 var productIds = loadOrder.Products.Where(product => !product.RequiresNoVehicleSpace &&
                     positions.Contains(product.SourceProductPositionId))
                     .Select(product => product.Id).ToList();
-                if (productIds.Count == 0) continue;
+                if (!ContainsCompletePackagePositions(sourceOrder!, loadOrder.Products.Where(product =>
+                    productIds.Contains(product.Id, StringComparer.OrdinalIgnoreCase)), positions)) continue;
                 var existing = packages.FirstOrDefault(candidate => string.Equals(candidate.Id, packageId, StringComparison.OrdinalIgnoreCase));
                 if (existing is null)
                 {
@@ -6036,10 +6047,11 @@ public sealed partial class KarteSectionViewModel
                 existing.WidthMm = package.WidthMm;
                 existing.DepthMm = package.DepthMm;
                 existing.HeightMm = package.HeightMm;
+                existing.WeightKg = package.WeightKg;
                 existing.ProductIds = productIds;
             }
         }
-        return packages;
+        return packages.OrderByDescending(package => package.Id.StartsWith("order-package:", StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
     private static string BuildLoadPlanSourceSignature(TourRecord tour, IEnumerable<LoadPlanOrderItem> orders,
@@ -6048,6 +6060,8 @@ public sealed partial class KarteSectionViewModel
         var value = new StringBuilder()
             .Append(tour.VehicleId).Append('|').Append(tour.TrailerId).Append('|')
             .Append(tour.SecondaryVehicleId).Append('|').Append(tour.SecondaryTrailerId).AppendLine();
+        foreach (var assignment in tour.AdditionalVehicles)
+            value.Append(assignment.VehicleId).Append('|').Append(assignment.TrailerId).AppendLine();
         foreach (var area in areas.OrderBy(area => area.Id, StringComparer.OrdinalIgnoreCase))
             value.Append(area.Id).Append('|').Append(area.LengthCm).Append('|').Append(area.WidthCm).Append('|').Append(area.HeightCm).Append('|').Append(area.MaxPayloadKg).AppendLine();
         foreach (var product in orders.SelectMany(order => order.Products).OrderBy(product => product.Id, StringComparer.OrdinalIgnoreCase))
@@ -6069,7 +6083,8 @@ public sealed partial class KarteSectionViewModel
         foreach (var package in packages.OrderBy(package => package.Id, StringComparer.OrdinalIgnoreCase))
         {
             value.Append(package.Id).Append('|').Append(package.OrderId).Append('|').Append(package.Name).Append('|').Append(package.PackageType).Append('|')
-                .Append(package.WidthMm).Append('|').Append(package.DepthMm).Append('|').Append(package.HeightMm).Append('|');
+                .Append(package.WidthMm).Append('|').Append(package.DepthMm).Append('|').Append(package.HeightMm).Append('|')
+                .Append(package.WeightKg?.ToString("R", CultureInfo.InvariantCulture)).Append('|');
             foreach (var id in (package.ProductIds ?? []).OrderBy(id => id, StringComparer.OrdinalIgnoreCase)) value.Append(id).Append(',');
             value.AppendLine();
         }
@@ -6088,6 +6103,8 @@ public sealed partial class KarteSectionViewModel
         var tour = _savedTours.FirstOrDefault(candidate => candidate.Id == ResolveCurrentTourId());
         var loadingAreas = tour is null ? [] : BuildCurrentLoadPlanAreas(tour);
         var loadPlanPackages = tour is null ? [] : BuildEffectiveLoadPlanPackages(tour, orders);
+        var packageSnapshots = _allOrders.ToDictionary(order => order.Id,
+            order => JsonSerializer.Serialize(order.Packages), StringComparer.OrdinalIgnoreCase);
         var additionalMaterials = tour is null ? [] : BuildLoadPlanAdditionalMaterials(tour);
 
         var dialog = new LoadPlanWindow(
@@ -6126,9 +6143,17 @@ public sealed partial class KarteSectionViewModel
                 return;
             }
 
+            EnsureTourEditVersionIsCurrent(current);
+            if (!string.Equals(tour.ConcurrencyToken, current.ConcurrencyToken, StringComparison.Ordinal))
+                throw new InvalidOperationException("Die Tour wurde zwischenzeitlich geändert. Bitte den Ladeplan erneut öffnen.");
+
+            var currentOrders = (await _orderRepository.GetAllAsync()).ToList();
+            var changedOrders = SynchronizeLoadPlanPackages(currentOrders, orders, loadPlanPackages,
+                dialog.SavedPackages, packageSnapshots, out var placementIds);
+
             current.LoadPlanPlacements = dialog.SavedPlacements.Select(item => new TourLoadPlanPlacement
             {
-                ProductId = item.ProductId,
+                ProductId = placementIds.GetValueOrDefault(item.ProductId, item.ProductId),
                 LoadingAreaId = item.LoadingAreaId,
                 Xcm = item.Xcm,
                 Ycm = item.Ycm,
@@ -6136,13 +6161,14 @@ public sealed partial class KarteSectionViewModel
             }).ToList();
             current.LoadPlanPackages = dialog.SavedPackages.Select(item => new TourLoadPlanPackage
             {
-                Id = item.Id,
+                Id = placementIds.GetValueOrDefault(item.Id, item.Id),
                 OrderId = item.OrderId,
                 Name = item.Name,
                 PackageType = item.PackageType,
                 WidthMm = item.WidthMm,
                 DepthMm = item.DepthMm,
                 HeightMm = item.HeightMm,
+                WeightKg = item.WeightKg,
                 ProductIds = item.ProductIds.ToList()
             }).ToList();
             current.AdditionalMaterials = CloneAdditionalMaterials(dialog.SavedAdditionalMaterials);
@@ -6155,7 +6181,28 @@ public sealed partial class KarteSectionViewModel
             }
             // Keep the active editor on the version produced by its own
             // load-plan write, so its next save is not treated as foreign.
-            await SaveTourRecordAsync(current, fallbackSnapshot ?? []);
+            if (changedOrders.Count > 0)
+            {
+                if (_tourOrderTransactionStore is null && fallbackSnapshot is null)
+                {
+                    fallbackSnapshot = (await _tourRepository.LoadAsync()).ToList();
+                    var index = fallbackSnapshot.FindIndex(candidate => candidate.Id == current.Id);
+                    if (index < 0 || fallbackSnapshot[index].ConcurrencyToken != current.ConcurrencyToken)
+                        throw new InvalidOperationException("Die Tour wurde zwischenzeitlich geändert.");
+                    fallbackSnapshot[index] = current;
+                }
+                await SaveToursAndOrdersAsync(_tourOrderTransactionStore is null ? fallbackSnapshot! : [current],
+                    _tourOrderTransactionStore is null ? currentOrders : changedOrders);
+                foreach (var changed in changedOrders)
+                {
+                    ReplaceCommittedOrder(changed);
+                    PublishOrderChange(changed.Id, changed.Id);
+                }
+                RaiseDetailProductCollectionsChanged();
+                OnPropertyChanged(nameof(DetailOrderPackageItems));
+            }
+            else
+                await SaveTourRecordAsync(current, fallbackSnapshot ?? []);
 
             var localIndex = _savedTours.FindIndex(candidate => candidate.Id == current.Id);
             if (localIndex >= 0) _savedTours[localIndex] = current;
@@ -6175,16 +6222,81 @@ public sealed partial class KarteSectionViewModel
         IReadOnlyList<TourLoadPlanPackage> effectivePackages)
     {
         var changedPackageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var removedPackageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var saved in tour?.LoadPlanPackages ?? [])
         {
             var current = effectivePackages.FirstOrDefault(package =>
                 string.Equals(package.Id, saved.Id, StringComparison.OrdinalIgnoreCase));
-            if (current is null || !new HashSet<string>(saved.ProductIds ?? [], StringComparer.OrdinalIgnoreCase)
+            if (current is null)
+            {
+                removedPackageIds.Add(saved.Id);
+                continue;
+            }
+            if (saved.WidthMm != current.WidthMm || saved.DepthMm != current.DepthMm ||
+                saved.HeightMm != current.HeightMm || saved.WeightKg != current.WeightKg ||
+                !new HashSet<string>(saved.ProductIds ?? [], StringComparer.OrdinalIgnoreCase)
                     .SetEquals(current.ProductIds))
                 changedPackageIds.Add(saved.Id);
         }
         return (tour?.LoadPlanPlacements ?? [])
-            .Where(placement => !changedPackageIds.Contains(placement.ProductId)).ToList();
+            .Where(placement => !removedPackageIds.Contains(placement.ProductId))
+            .OrderBy(placement => changedPackageIds.Contains(placement.ProductId)).ToList();
+    }
+
+    internal static List<Order> SynchronizeLoadPlanPackages(IReadOnlyList<Order> currentOrders,
+        IReadOnlyList<LoadPlanOrderItem> loadOrders, IReadOnlyList<TourLoadPlanPackage> before,
+        IReadOnlyList<TourLoadPlanPackage> after, IReadOnlyDictionary<string, string> snapshots,
+        out Dictionary<string, string> placementIds)
+    {
+        const string prefix = "order-package:";
+        placementIds = new(StringComparer.OrdinalIgnoreCase);
+        var changed = new List<Order>();
+        foreach (var group in loadOrders.GroupBy(x => x.OrderId, StringComparer.OrdinalIgnoreCase))
+        {
+            var keys = group.Select(x => x.LoadPlanKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var visibleIds = before.Where(x => keys.Contains(x.OrderId) && x.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .Select(x => x.Id[prefix.Length..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var saved = after.Where(x => keys.Contains(x.OrderId)).ToList();
+            if (visibleIds.Count == 0 && saved.Count == 0) continue;
+            var order = currentOrders.FirstOrDefault(x => string.Equals(x.Id, group.Key, StringComparison.OrdinalIgnoreCase));
+            if (order is null || !snapshots.TryGetValue(group.Key, out var snapshot) ||
+                snapshot != JsonSerializer.Serialize(order.Packages))
+                throw new InvalidOperationException($"Die Packstücke von Auftrag {group.Key} wurden zwischenzeitlich geändert.");
+            var updated = (order.Packages ?? []).Where(x => !visibleIds.Contains(x.Id)).ToList();
+            foreach (var item in saved)
+            {
+                var loadOrder = group.Single(x => string.Equals(x.LoadPlanKey, item.OrderId, StringComparison.OrdinalIgnoreCase));
+                var members = loadOrder.Products.Where(x => item.ProductIds.Contains(x.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+                var positions = members.Select(x => x.SourceProductPositionId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (members.Count != item.ProductIds.Count || !ContainsCompletePackagePositions(order, members, positions) ||
+                    updated.Any(x => x.ProductPositionIds.Any(positions.Contains)))
+                    throw new InvalidOperationException($"Packstück «{item.Name}» muss vollständige, unverpackte Produktpositionen derselben Lieferung enthalten.");
+                var id = item.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    ? item.Id[prefix.Length..] : Guid.NewGuid().ToString("N");
+                placementIds[item.Id] = prefix + id;
+                updated.Add(new OrderPackageInfo
+                {
+                    Id = id, Name = item.Name, PackageType = item.PackageType,
+                    WidthMm = item.WidthMm, DepthMm = item.DepthMm, HeightMm = item.HeightMm,
+                    WeightKg = item.WeightKg, ProductPositionIds = positions.ToList()
+                });
+            }
+            if (snapshot == JsonSerializer.Serialize(updated)) continue;
+            order.Packages = updated;
+            changed.Add(order);
+        }
+        return changed;
+    }
+
+    private static bool ContainsCompletePackagePositions(Order order, IEnumerable<LoadPlanProductItem> products,
+        IReadOnlySet<string> positions)
+    {
+        var counts = products.GroupBy(x => x.SourceProductPositionId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(x => x.Key, x => x.Count(), StringComparer.OrdinalIgnoreCase);
+        return positions.Count > 0 && OrderDeliveryService.IsPackageWithinOneDelivery(order, positions) &&
+            positions.All(id => !string.IsNullOrWhiteSpace(id) &&
+            order.Products.Any(x => string.Equals(x.PositionId, id, StringComparison.OrdinalIgnoreCase) &&
+                !x.RequiresNoVehicleSpace && OrderProductInfo.NormalizeQuantity(x.Quantity) == counts.GetValueOrDefault(id)));
     }
 
     private async Task<IReadOnlyList<AdditionalMaterialGroup>?> ManageAdditionalMaterialGroupsFromLoadPlanAsync()
@@ -6335,7 +6447,7 @@ public sealed partial class KarteSectionViewModel
                 var dimensions = ProductDimensionsMm.TryParse(loadDimensions, out var parsedDimensions)
                     ? parsedDimensions
                     : default;
-                return Enumerable.Range(1, quantity).Select(unit => new LoadPlanProductItem(
+                return Enumerable.Range(1, Math.Max(0, quantity)).Select(unit => new LoadPlanProductItem(
                     $"{stop.MarkerId}:{product.PositionId}:{unit}",
                     product.Name.Trim(),
                     unit,
@@ -7107,6 +7219,13 @@ public sealed partial class KarteSectionViewModel
             .Select(index => order.Products[index]).ToList();
         if (products.Count < 2) return;
 
+        if (!OrderDeliveryService.IsPackageWithinOneDelivery(order, products.Select(product => product.PositionId)))
+        {
+            AppMessageBox.Show("Die Produkte eines Packstücks müssen vollständig derselben Lieferung zugeordnet sein.",
+                "Packstück prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         var dialog = new LoadPlanPackageDialogWindow($"Packstück {(order.Packages?.Count ?? 0) + 1}")
         {
             Owner = System.Windows.Application.Current?.MainWindow
@@ -7118,6 +7237,7 @@ public sealed partial class KarteSectionViewModel
         {
             Id = Guid.NewGuid().ToString("N"), Name = dialog.PackageName, PackageType = dialog.PackageType,
             WidthMm = dialog.WidthMm, DepthMm = dialog.DepthMm, HeightMm = dialog.HeightMm,
+            WeightKg = dialog.WeightKg,
             ProductPositionIds = products.Select(product => product.PositionId).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
         });
         await SaveOrderCandidateAsync(order);
@@ -7141,7 +7261,7 @@ public sealed partial class KarteSectionViewModel
         if (order is null || package is null) return;
 
         var dialog = new LoadPlanPackageDialogWindow(package.Name, package.PackageType,
-            package.WidthMm, package.DepthMm, package.HeightMm)
+            package.WidthMm, package.DepthMm, package.HeightMm, package.WeightKg)
         {
             Owner = System.Windows.Application.Current?.MainWindow
         };
@@ -7152,6 +7272,7 @@ public sealed partial class KarteSectionViewModel
         package.WidthMm = dialog.WidthMm;
         package.DepthMm = dialog.DepthMm;
         package.HeightMm = dialog.HeightMm;
+        package.WeightKg = dialog.WeightKg;
         await SaveDetailPackageChangeAsync(order, $"{package.Name} wurde aktualisiert.");
     }
 
@@ -7899,12 +8020,16 @@ public sealed partial class KarteSectionViewModel
         if (targets.Count == 0) return false;
         foreach (var stop in targets)
         {
-            if (shouldFix && !stop.IsArrivalWindowFixed)
+            if (shouldFix)
             {
                 var displayed = tour.Id == ResolveCurrentTourId()
                     ? RouteStops.FirstOrDefault(item => MatchesScheduleStop(item, stop)) : null;
                 if (displayed is not null && TryParseArrivalRange(displayed.EtaRangeText, out var start, out var end))
                 {
+                    // The currently displayed range is the promise the dispatcher is confirming.
+                    // Recapture it even when a stale persisted flag already marks the stop as fixed;
+                    // otherwise an older stored range can replace what was visible at the status change.
+                    stop.IsArrivalWindowFixed = false;
                     ArrivalWindowFixation.Apply(stop, shouldFix, start, end);
                 }
             }
@@ -8424,7 +8549,7 @@ public sealed partial class KarteSectionViewModel
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            var assignments = BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId);
+            var assignments = BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId, tour.AdditionalVehicles);
             var loadCapacityKg = assignments
                 .Select(assignment => VehicleCombinationDisplayResolver.Resolve(_vehicleData, assignment.VehicleId, assignment.TrailerId))
                 .Sum(display => display.VehiclePayloadKg.GetValueOrDefault() + display.TrailerLoadKg.GetValueOrDefault());
@@ -8689,7 +8814,7 @@ public sealed partial class KarteSectionViewModel
             return 0;
         }
 
-        var hasTrailer = !string.IsNullOrWhiteSpace(_currentRouteTrailerId) || !string.IsNullOrWhiteSpace(_currentRouteSecondaryTrailerId);
+        var hasTrailer = !string.IsNullOrWhiteSpace(_currentRouteTrailerId) || !string.IsNullOrWhiteSpace(_currentRouteSecondaryTrailerId) || _currentRouteAdditionalVehicles.Any(x => !string.IsNullOrWhiteSpace(x.TrailerId));
         return hasTrailer
             ? Math.Clamp(_tomTomVehicleWithTrailerMaxSpeedKmh, 1, 250)
             : Math.Clamp(_tomTomVehicleOnlyMaxSpeedKmh, 1, 250);

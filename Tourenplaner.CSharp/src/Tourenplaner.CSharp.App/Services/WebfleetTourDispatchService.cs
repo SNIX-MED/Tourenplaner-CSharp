@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Tourenplaner.CSharp.Application.Common;
 using Tourenplaner.CSharp.Domain.Models;
 
@@ -72,25 +74,25 @@ public sealed class WebfleetTourDispatchService
         return errors;
     }
 
-    public async Task<WebfleetTourSyncResult> PreviewSynchronizationAsync(TourRecord tour, Vehicle vehicle, WebfleetConnectionSettings settings, WebfleetConnectService client, CancellationToken cancellationToken = default)
+    public async Task<WebfleetTourSyncResult> PreviewSynchronizationAsync(TourRecord tour, Vehicle vehicle, WebfleetConnectionSettings settings, WebfleetConnectService client, CancellationToken cancellationToken = default, bool additionalDevice = false)
     {
         var errors = Validate(tour, vehicle);
         if (errors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
-        var dispatch = tour.WebfleetDispatch ??= new WebfleetDispatchRecord();
+        var dispatch = ResolveDispatch(tour, vehicle, additionalDevice);
         EnsureSameObject(dispatch, vehicle);
         var stopsToDispatch = GetDispatchStops(tour);
-        var plan = await BuildSynchronizationPlanAsync(tour, vehicle, settings, client, dispatch, stopsToDispatch, cancellationToken);
+        var plan = await BuildSynchronizationPlanAsync(tour, vehicle, settings, client, dispatch, stopsToDispatch, cancellationToken, additionalDevice);
         return plan.Result;
     }
 
-    public async Task<WebfleetDispatchRecord> DispatchAsync(TourRecord tour, Vehicle vehicle, WebfleetConnectionSettings settings, WebfleetConnectService client, CancellationToken cancellationToken = default)
+    public async Task<WebfleetDispatchRecord> DispatchAsync(TourRecord tour, Vehicle vehicle, WebfleetConnectionSettings settings, WebfleetConnectService client, CancellationToken cancellationToken = default, bool additionalDevice = false)
     {
         var errors = Validate(tour, vehicle);
         if (errors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
-        var dispatch = tour.WebfleetDispatch ??= new WebfleetDispatchRecord();
+        var dispatch = ResolveDispatch(tour, vehicle, additionalDevice);
         EnsureSameObject(dispatch, vehicle);
         var stopsToDispatch = GetDispatchStops(tour);
-        var plan = await BuildSynchronizationPlanAsync(tour, vehicle, settings, client, dispatch, stopsToDispatch, cancellationToken);
+        var plan = await BuildSynchronizationPlanAsync(tour, vehicle, settings, client, dispatch, stopsToDispatch, cancellationToken, additionalDevice);
         dispatch.ObjectUid = vehicle.WebfleetObjectUid;
         dispatch.ObjectName = vehicle.Name;
         dispatch.State = "sending";
@@ -128,6 +130,7 @@ public sealed class WebfleetTourDispatchService
             StateChangedAtUtc = DateTimeOffset.UtcNow
         }).ToList();
         dispatch.State = "sent";
+        if (additionalDevice) tour.WebfleetDispatch.AdditionalDevices[vehicle.WebfleetObjectUid] = dispatch;
         dispatch.SentAtUtc = DateTimeOffset.UtcNow;
         var result = new WebfleetTourSyncResult(
             plan.Items.Count(item => item.Action == SynchronizationAction.Create),
@@ -145,15 +148,17 @@ public sealed class WebfleetTourDispatchService
         WebfleetConnectService client,
         WebfleetDispatchRecord dispatch,
         IReadOnlyList<TourStopRecord> stops,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool additionalDevice)
     {
         if (_orders is null && stops.Any(RequiresCustomerOrder))
             throw new InvalidOperationException("WEBFLEET-Versand benötigt aktuelle Auftragsdaten zur Prüfung der Lieferadressen.");
+        var devicePrefix = additionalDevice ? BuildDeviceOrderPrefix(tour.Id, vehicle.WebfleetObjectUid) : null;
         var items = stops.Select((stop, dispatchPosition) =>
         {
             var sourceOrder = IsCompanyEndStop(stop) ? "ZIEL" :
                 IsManualStop(stop) ? "MANUELL" : stop.Auftragsnummer ?? string.Empty;
-            var orderId = BuildOrderId(tour.Id, dispatchPosition + 1, sourceOrder);
+            var orderId = devicePrefix is null ? BuildOrderId(tour.Id, dispatchPosition + 1, sourceOrder) :
+                devicePrefix + dispatchPosition.ToString("X6", CultureInfo.InvariantCulture);
             var arrivalWindow = BuildWebfleetArrivalWindow(tour, stop);
             var destination = ResolveDestination(stop);
             return new SynchronizationItem(stop, new WebfleetDestinationOrderRequest(
@@ -185,8 +190,8 @@ public sealed class WebfleetTourDispatchService
         }
 
         var desiredOrderIds = items.Select(item => item.Request.OrderId).ToHashSet(StringComparer.Ordinal);
-        var orderIdsToDelete = FindObsoleteOrderIds(tour.Id, dispatch, desiredOrderIds, remoteOrdersById.Keys);
-        foreach (var companyStop in tour.Stops.Where(stop => IsCompanyStartStop(stop) || IsCompanyEndStop(stop)))
+        var orderIdsToDelete = FindObsoleteOrderIds(tour.Id, dispatch, desiredOrderIds, remoteOrdersById.Keys, devicePrefix);
+        foreach (var companyStop in tour.Stops.Where(stop => !additionalDevice && (IsCompanyStartStop(stop) || IsCompanyEndStop(stop))))
         {
             var companyOrderNumber = IsCompanyStartStop(companyStop)
                 ? TourStopIdentity.CompanyStartOrderNumber
@@ -258,12 +263,25 @@ public sealed class WebfleetTourDispatchService
         return $"{prefix}-{sourceOrder}".Length <= 20 ? $"{prefix}-{sourceOrder}" : prefix;
     }
 
+    private static WebfleetDispatchRecord ResolveDispatch(TourRecord tour, Vehicle vehicle, bool additionalDevice)
+    {
+        if (!additionalDevice) return tour.WebfleetDispatch ??= new WebfleetDispatchRecord();
+        return tour.WebfleetDispatch.AdditionalDevices.GetValueOrDefault(vehicle.WebfleetObjectUid) ?? new WebfleetDispatchRecord();
+    }
+
+    private static string BuildDeviceOrderPrefix(int tourId, string objectUid)
+    {
+        var key = tourId.ToString(CultureInfo.InvariantCulture) + ":" + objectUid;
+        return "W" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..13];
+    }
+
     private static List<string> FindObsoleteOrderIds(int tourId, WebfleetDispatchRecord dispatch,
-        IReadOnlySet<string> desiredOrderIds, IEnumerable<string> remoteOrderIds)
+        IReadOnlySet<string> desiredOrderIds, IEnumerable<string> remoteOrderIds, string? devicePrefix)
     {
         var remoteIds = remoteOrderIds.ToHashSet(StringComparer.Ordinal);
         return dispatch.Stops.Select(stop => stop.WebfleetOrderId)
-            .Concat(remoteIds.Where(orderId => IsTourOrderId(orderId, tourId)))
+            .Concat(remoteIds.Where(orderId => devicePrefix is null ? IsTourOrderId(orderId, tourId) :
+                orderId.Length == 20 && orderId.StartsWith(devicePrefix, StringComparison.Ordinal)))
             .Where(orderId => !string.IsNullOrWhiteSpace(orderId) && !desiredOrderIds.Contains(orderId) && remoteIds.Contains(orderId))
             .Distinct(StringComparer.Ordinal).ToList();
     }

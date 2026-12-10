@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Tourenplaner.CSharp.App.Services;
+using Tourenplaner.CSharp.App.Views.Dialogs;
 using Tourenplaner.CSharp.App.ViewModels.Sections;
 using Tourenplaner.CSharp.Application.Abstractions;
 using Tourenplaner.CSharp.Domain.Models;
@@ -11,7 +12,39 @@ namespace Tourenplaner.CSharp.Tests.Application;
 public sealed partial class KarteSearchDetailsTests
 {
     [Fact]
-    public void ReopeningLoadPlanDropsOnlyPlacementsForChangedPackages()
+    public void SavingLoadPlanCreatesEditsAndDissolvesTheSameOrderPackage()
+    {
+        var order = new Order { Id = "A", Products =
+            [new() { PositionId = "p1", Quantity = 1 }, new() { PositionId = "p2", Quantity = 1 }] };
+        var row = new LoadPlanOrderItem("A", "A", "Kunde", "", "A", "circle",
+            [new("u1", "A", 1, 1, default, 5, "A", "circle", "A", "p1"),
+             new("u2", "B", 1, 1, default, 7, "A", "circle", "A", "p2")]);
+        var package = new TourLoadPlanPackage
+        {
+            Id = "package:legacy", OrderId = "A", Name = "Palette", ProductIds = ["u1", "u2"],
+            WidthMm = 600, DepthMm = 400, WeightKg = 20
+        };
+        Dictionary<string, string> Snapshot() => new() { ["A"] = System.Text.Json.JsonSerializer.Serialize(order.Packages) };
+
+        Assert.Same(order, Assert.Single(KarteSectionViewModel.SynchronizeLoadPlanPackages([order], [row],
+            [package], [package], Snapshot(), out var ids)));
+        var saved = Assert.Single(order.Packages);
+        Assert.Equal("order-package:" + saved.Id, ids[package.Id]);
+        Assert.Equal(20d, saved.WeightKg);
+        Assert.Equal(new[] { "p1", "p2" }, saved.ProductPositionIds);
+
+        package.Id = ids[package.Id];
+        package.WeightKg = 23;
+        KarteSectionViewModel.SynchronizeLoadPlanPackages([order], [row], [package], [package], Snapshot(), out _);
+        Assert.Equal(saved.Id, Assert.Single(order.Packages).Id);
+        Assert.Equal(23d, order.Packages[0].WeightKg);
+
+        KarteSectionViewModel.SynchronizeLoadPlanPackages([order], [row], [package], [], Snapshot(), out _);
+        Assert.Empty(order.Packages);
+    }
+
+    [Fact]
+    public void ReopeningLoadPlanChecksChangedPackagePlacementsAfterUnchangedOnes()
     {
         var tour = new TourRecord
         {
@@ -30,7 +63,69 @@ public sealed partial class KarteSearchDetailsTests
         var placements = KarteSectionViewModel.GetCurrentLoadPlanPlacements(tour,
             [new() { Id = "changed", ProductIds = ["a"] }, new() { Id = "unchanged", ProductIds = ["c"] }]);
 
-        Assert.Equal(new[] { "unchanged", "individual" }, placements.Select(item => item.ProductId));
+        Assert.Equal(new[] { "unchanged", "individual", "changed" }, placements.Select(item => item.ProductId));
+    }
+
+    [Theory]
+    [InlineData(600, 400, 500, 15, 0, true)]
+    [InlineData(600, 400, 500, 21, 0, false)]
+    [InlineData(600, 400, 1100, 15, 0, false)]
+    [InlineData(600, 400, 500, 15, 80, false)]
+    [InlineData(600, 400, 500, 15, 55, false)]
+    public void UpdatedPackageRetainsRotatedPlacementOnlyWithinSpaceAndPayload(
+        int width, int depth, int height, double weight, double x, bool keep)
+    {
+        var area = new LoadPlanAreaItem("area", 1, false, "Fahrzeug", "", 120, 100, 100, 30);
+        var item = new LoadPlanProductItem("other", "Ware", 1, 1, new(200, 200, 100), 10, "A", "circle");
+        var package = new LoadPlanProductItem("package", "Packstück", 1, 1, new(width, depth, height), weight, "B", "circle")
+        {
+            PackageMembers = [item]
+        };
+        var position = new TourLoadPlanPlacement { LoadingAreaId = area.Id, ProductId = package.Id, Xcm = x, IsRotated = true };
+        var other = new TourLoadPlanPlacement { LoadingAreaId = area.Id, ProductId = item.Id, Xcm = 65 };
+        var result = LoadPlanSurfaceControl.RevalidatePackagePlacements([position, other], [package, item], [area]);
+        Assert.Contains(other, result);
+        Assert.Equal(keep, result.Contains(position));
+    }
+
+    [Fact]
+    public async Task EditingPlacedPackagePreservesVehicleCoordinatesAndRotationUntilItNoLongerFits()
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                var area = new LoadPlanAreaItem("vehicle", 1, false, "Fahrzeug", "", 120, 80, 100, 30);
+                LoadPlanProductItem Package(double weight) => new("package", "Palette", 1, 1,
+                    new(600, 400, 500), weight, "A", "circle");
+                var previous = Package(10);
+                var updated = Package(20);
+                var overweight = Package(31);
+                var surface = new LoadPlanSurfaceControl { LoadingAreas = [area] };
+                surface.LoadPlacements([new() { ProductId = previous.Id, LoadingAreaId = area.Id,
+                    Xcm = 11, Ycm = 7, IsRotated = true }], [previous]);
+
+                Assert.True(surface.ReplacePackagePlacement(previous, updated));
+                var position = Assert.Single(surface.ExportPlacements());
+                Assert.Equal(area.Id, position.LoadingAreaId);
+                Assert.Equal(11, position.Xcm);
+                Assert.Equal(7, position.Ycm);
+                Assert.True(position.IsRotated);
+                Assert.False(previous.IsPlaced);
+                Assert.True(updated.IsPlaced);
+
+                Assert.False(surface.ReplacePackagePlacement(updated, overweight));
+                Assert.Empty(surface.ExportPlacements());
+                Assert.False(updated.IsPlaced);
+                Assert.False(overweight.IsPlaced);
+                completion.SetResult();
+            }
+            catch (Exception error) { completion.SetException(error); }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        await completion.Task;
     }
 
     [Fact]
@@ -1069,6 +1164,45 @@ public sealed partial class KarteSearchDetailsTests
         Assert.Equal(new[] { "08:00", "09:00" }, current.Stops.Select(x => x.PlannedArrivalOptimistic));
         Assert.Equal("12:00", other.Stops.Single().PlannedArrivalOptimistic);
         Assert.All(current.Stops, stop => Assert.True(stop.IsArrivalWindowFixed));
+    }
+
+    [Fact]
+    public void AvisoFixationCapturesDisplayedWindowWhenPersistedFixationIsStale()
+    {
+        var vm = CreateViewModel();
+        SetPrivateField(vm, "_activeTourId", 42);
+        vm.RouteStops.Add(new()
+        {
+            OrderId = "222217",
+            EtaRangeText = "13:45 - 15:45"
+        });
+        var tour = new TourRecord
+        {
+            Id = 42,
+            Date = "14.12.2026",
+            StartTime = "08:00",
+            Stops =
+            [
+                new()
+                {
+                    Id = "auftrag:222217",
+                    Order = 1,
+                    Auftragsnummer = "222217",
+                    IsArrivalWindowFixed = true,
+                    PlannedArrivalOptimistic = "14:45",
+                    PlannedArrivalPessimistic = "15:45"
+                }
+            ]
+        };
+
+        var method = typeof(KarteSectionViewModel).GetMethod("ApplyOrderArrivalWindowFixation",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        method.Invoke(vm, [tour, "222217", true]);
+
+        var stop = Assert.Single(tour.Stops);
+        Assert.True(stop.IsArrivalWindowFixed);
+        Assert.Equal("13:45", stop.PlannedArrivalOptimistic);
+        Assert.Equal("15:45", stop.PlannedArrivalPessimistic);
     }
 
     [Fact]

@@ -42,14 +42,14 @@ public sealed class TourConflictService
                     continue;
                 }
 
-                foreach (var vehicleId in GetAssignedResourceIds(a.Tour.VehicleId, a.Tour.SecondaryVehicleId)
-                    .Intersect(GetAssignedResourceIds(b.Tour.VehicleId, b.Tour.SecondaryVehicleId), StringComparer.OrdinalIgnoreCase))
+                foreach (var vehicleId in a.Tour.GetVehicleIds().Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Intersect(b.Tour.GetVehicleIds().Distinct(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase))
                 {
                     conflicts.Add(BuildConflict("vehicle", vehicleId, a, b));
                 }
 
-                foreach (var trailerId in GetAssignedResourceIds(a.Tour.TrailerId, a.Tour.SecondaryTrailerId)
-                    .Intersect(GetAssignedResourceIds(b.Tour.TrailerId, b.Tour.SecondaryTrailerId), StringComparer.OrdinalIgnoreCase))
+                foreach (var trailerId in a.Tour.GetTrailerIds().Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Intersect(b.Tour.GetTrailerIds().Distinct(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase))
                 {
                     conflicts.Add(BuildConflict("trailer", trailerId, a, b));
                 }
@@ -85,14 +85,14 @@ public sealed class TourConflictService
                     continue;
                 }
 
-                foreach (var vehicleId in GetAssignedResourceIds(a.Tour.VehicleId, a.Tour.SecondaryVehicleId)
-                    .Intersect(GetAssignedResourceIds(b.Tour.VehicleId, b.Tour.SecondaryVehicleId), StringComparer.OrdinalIgnoreCase))
+                foreach (var vehicleId in a.Tour.GetVehicleIds().Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Intersect(b.Tour.GetVehicleIds().Distinct(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase))
                 {
                     conflicts.Add(BuildConflict("Fahrzeug", vehicleId, a, b));
                 }
 
-                foreach (var trailerId in GetAssignedResourceIds(a.Tour.TrailerId, a.Tour.SecondaryTrailerId)
-                    .Intersect(GetAssignedResourceIds(b.Tour.TrailerId, b.Tour.SecondaryTrailerId), StringComparer.OrdinalIgnoreCase))
+                foreach (var trailerId in a.Tour.GetTrailerIds().Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Intersect(b.Tour.GetTrailerIds().Distinct(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase))
                 {
                     conflicts.Add(BuildConflict("Anhänger", trailerId, a, b));
                 }

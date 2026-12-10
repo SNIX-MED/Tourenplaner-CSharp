@@ -109,7 +109,10 @@ public sealed class OrderSectionWorkflowService
             }
             else
             {
-                await _orderRepository.SaveAllAsync(currentOrders, cancellationToken);
+                var updatedOrders = currentOrders
+                    .Where(current => !string.Equals(current.Id, order.Id, StringComparison.OrdinalIgnoreCase))
+                    .Append(order).ToList();
+                await _orderRepository.SaveAllAsync(updatedOrders, cancellationToken);
             }
 
             return OrderWorkflowMutationResult.Success(order.Id);

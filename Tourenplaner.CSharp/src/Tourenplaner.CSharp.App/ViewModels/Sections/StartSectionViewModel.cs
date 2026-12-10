@@ -317,8 +317,8 @@ public sealed class StartSectionViewModel : SectionViewModelBase
             .Select(name => name!.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var vehicleNames = ResolveVehicleNames(vehicleData.Vehicles, tour.VehicleId, tour.SecondaryVehicleId);
-        var trailerNames = ResolveTrailerNames(vehicleData.Trailers, tour.TrailerId, tour.SecondaryTrailerId);
+        var vehicleNames = ResolveVehicleNames(vehicleData.Vehicles, tour.GetVehicleIds().ToArray());
+        var trailerNames = ResolveTrailerNames(vehicleData.Trailers, tour.GetTrailerIds().ToArray());
 
         var stopText = $"{stops} {(stops == 1 ? "Stopp" : "Stopps")}";
         var employeeText = FormatAssignments(employeeNames);

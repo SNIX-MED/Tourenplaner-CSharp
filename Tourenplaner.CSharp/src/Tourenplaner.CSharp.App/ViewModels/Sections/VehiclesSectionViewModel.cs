@@ -393,10 +393,8 @@ public sealed class VehiclesSectionViewModel : SectionViewModelBase
             var tours = await _tourRepository.LoadAsync();
             var referencedTours = tours
                 .Where(tour => entry.IsTrailer
-                    ? string.Equals(tour.TrailerId, entry.Id, StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(tour.SecondaryTrailerId, entry.Id, StringComparison.OrdinalIgnoreCase)
-                    : string.Equals(tour.VehicleId, entry.Id, StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(tour.SecondaryVehicleId, entry.Id, StringComparison.OrdinalIgnoreCase))
+                    ? tour.GetTrailerIds().Contains(entry.Id, StringComparer.OrdinalIgnoreCase)
+                    : tour.GetVehicleIds().Contains(entry.Id, StringComparer.OrdinalIgnoreCase))
                 .OrderBy(tour => ResourceAvailabilityService.ParseDate(tour.Date))
                 .ThenBy(tour => tour.StartTime, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -789,10 +787,8 @@ public sealed class VehiclesSectionViewModel : SectionViewModelBase
                 }
 
                 return isTrailer
-                    ? string.Equals(t.TrailerId, resourceId, StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(t.SecondaryTrailerId, resourceId, StringComparison.OrdinalIgnoreCase)
-                    : string.Equals(t.VehicleId, resourceId, StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(t.SecondaryVehicleId, resourceId, StringComparison.OrdinalIgnoreCase);
+                    ? t.GetTrailerIds().Contains(resourceId, StringComparer.OrdinalIgnoreCase)
+                    : t.GetVehicleIds().Contains(resourceId, StringComparer.OrdinalIgnoreCase);
             })
             .OrderBy(t => ResourceAvailabilityService.ParseDate(t.Date))
             .ThenBy(t => t.StartTime, StringComparer.OrdinalIgnoreCase)

@@ -225,6 +225,7 @@ public sealed class OrderPackageInfo
     public int DepthMm { get; set; }
     public int HeightMm { get; set; }
     public List<string> ProductPositionIds { get; set; } = new();
+    public double? WeightKg { get; set; }
 }
 
 public sealed class OrderAddressInfo

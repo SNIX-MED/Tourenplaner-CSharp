@@ -1267,7 +1267,7 @@ public sealed class NonMapOrdersSectionViewModel : SectionViewModelBase
             Packages = (source.Packages ?? []).Select(p => new OrderPackageInfo
             {
                 Id = p.Id, Name = p.Name, PackageType = p.PackageType, WidthMm = p.WidthMm,
-                DepthMm = p.DepthMm, HeightMm = p.HeightMm,
+                DepthMm = p.DepthMm, HeightMm = p.HeightMm, WeightKg = p.WeightKg,
                 ProductPositionIds = (p.ProductPositionIds ?? []).ToList()
             }).ToList(),
             Deliveries = (source.Deliveries ?? []).Select(d => new OrderDelivery

@@ -17,6 +17,13 @@ public sealed class TourRecord
     public string? TrailerId { get; set; }
     public string? SecondaryVehicleId { get; set; }
     public string? SecondaryTrailerId { get; set; }
+    public List<TourVehicleAssignment> AdditionalVehicles { get; set; } = [];
+
+    public IEnumerable<string> GetVehicleIds() => new[] { VehicleId, SecondaryVehicleId }
+        .Concat(AdditionalVehicles.Select(x => x.VehicleId)).OfType<string>().Where(x => !string.IsNullOrWhiteSpace(x));
+
+    public IEnumerable<string> GetTrailerIds() => new[] { TrailerId, SecondaryTrailerId }
+        .Concat(AdditionalVehicles.Select(x => x.TrailerId)).OfType<string>().Where(x => !string.IsNullOrWhiteSpace(x));
     public bool IsArchived { get; set; }
     public bool IsFull { get; set; }
     public bool IsManuallyFixed { get; set; }
@@ -46,6 +53,7 @@ public sealed class TourLoadPlanPackage
     public int DepthMm { get; set; }
     public int HeightMm { get; set; }
     public List<string> ProductIds { get; set; } = new();
+    public double? WeightKg { get; set; }
 }
 
 public sealed class TourLoadPlanPlacement

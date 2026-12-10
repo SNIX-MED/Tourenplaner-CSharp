@@ -26,6 +26,11 @@ public partial class OrderDeliveryDialogWindow : Window
     public string Delivery2Notes { get; private set; } = string.Empty;
 
     private void OnCancel(object sender, RoutedEventArgs e) { DialogResult = false; }
+    private void OnTogglePackage(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: DeliveryPackageInput package })
+            package.IsExpanded = !package.IsExpanded;
+    }
     private void OnSave(object sender, RoutedEventArgs e)
     {
         if (!ViewModel.TryBuild(out var lines, out var error))
@@ -44,25 +49,72 @@ public partial class OrderDeliveryDialogWindow : Window
 
 public sealed class OrderDeliveryDialogViewModel : INotifyPropertyChanged
 {
+    private readonly Order _order;
+
     public OrderDeliveryDialogViewModel(Order order)
     {
+        _order = order;
         var service = new OrderDeliveryService();
         var remaining = service.GetRemainingQuantities(order);
         Lines = new ObservableCollection<OrderDeliveryLineInput>(order.Products
             .Where(x => !string.IsNullOrWhiteSpace(x.Name) && remaining.GetValueOrDefault(x.PositionId) != 0)
             .Select(x => new OrderDeliveryLineInput(x.PositionId, x.Name, OrderProductInfo.NormalizeQuantity(x.Quantity), remaining[x.PositionId])));
-        foreach (var line in Lines) line.PropertyChanged += (_, _) => PropertyChanged?.Invoke(this, new(nameof(Summary)));
+        var orderPackages = order.Packages ?? [];
+        var packageCountByPosition = orderPackages.SelectMany(package =>
+                package.ProductPositionIds.Distinct(StringComparer.OrdinalIgnoreCase))
+            .GroupBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+        var packages = new List<DeliveryPackageInput>();
+        foreach (var package in orderPackages)
+        {
+            var ids = package.ProductPositionIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var members = Lines.Where(line => ids.Contains(line.PositionId)).ToList();
+            if (members.Count == 0) continue;
+            var unavailableReason = ids.Any(id => packageCountByPosition[id] > 1)
+                ? "Mindestens ein Produkt gehört zu mehreren Packstücken. Bitte prüfe die Packstücke im Auftrag."
+                : members.Count != ids.Count || members.Any(line => line.OrderedQuantity != line.RemainingQuantity)
+                    ? "Das Packstück ist nicht mehr vollständig verfügbar. Bitte prüfe die bisherige Lieferaufteilung."
+                    : string.Empty;
+            packages.Add(new DeliveryPackageInput(package, members, unavailableReason, order.Products));
+        }
+        Packages = packages;
+        LooseLines = Lines.Where(line => !packageCountByPosition.ContainsKey(line.PositionId)).ToList();
+        foreach (var line in Lines) line.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is not (nameof(OrderDeliveryLineInput.Quantity) or nameof(OrderDeliveryLineInput.IsSelected))) return;
+            PropertyChanged?.Invoke(this, new(nameof(Summary)));
+            PropertyChanged?.Invoke(this, new(nameof(PackageConflict)));
+        };
         Delivery1PlannedDate = order.DeliveryDate?.ToDateTime(TimeOnly.MinValue);
         Delivery2PlannedDate = order.DeliveryDate?.ToDateTime(TimeOnly.MinValue);
         Delivery1Notes = order.Notes ?? string.Empty;
         Delivery2Notes = order.Notes ?? string.Empty;
     }
     public ObservableCollection<OrderDeliveryLineInput> Lines { get; }
+    public IReadOnlyList<OrderDeliveryLineInput> LooseLines { get; }
+    public IReadOnlyList<DeliveryPackageInput> Packages { get; }
+    public bool HasPackages => Packages.Count > 0;
+    public bool HasLooseLines => LooseLines.Count > 0;
     public DateTime? Delivery1PlannedDate { get; set; }
     public DateTime? Delivery2PlannedDate { get; set; }
     public string Delivery1Notes { get; set; } = string.Empty;
     public string Delivery2Notes { get; set; } = string.Empty;
     public string Summary => $"Ausgewählte Menge: {Lines.Sum(x => x.Quantity)}";
+    public string PackageConflict
+    {
+        get
+        {
+            var selected = Lines.Where(line => line.IsSelected && line.Quantity != 0)
+                .ToDictionary(line => line.PositionId, StringComparer.OrdinalIgnoreCase);
+            var conflicts = (_order.Packages ?? []).Where(package =>
+                package.ProductPositionIds.Any(selected.ContainsKey) &&
+                package.ProductPositionIds.Any(id => !selected.TryGetValue(id, out var line) || line.Quantity != line.OrderedQuantity));
+            return string.Join(Environment.NewLine, conflicts.Select(package =>
+                $"«{package.Name}» zusammen lassen: " + string.Join(", ", _order.Products
+                    .Where(product => package.ProductPositionIds.Contains(product.PositionId, StringComparer.OrdinalIgnoreCase))
+                    .Select(product => $"{OrderProductInfo.NormalizeQuantity(product.Quantity)} × {product.Name}"))));
+        }
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public bool TryBuild(out IReadOnlyList<OrderDeliveryLine> lines, out string error)
@@ -80,8 +132,66 @@ public sealed class OrderDeliveryDialogViewModel : INotifyPropertyChanged
             error = "Bitte mindestens eine Menge für diese Lieferung eingeben.";
             return false;
         }
+        if (PackageConflict.Length > 0)
+        {
+            lines = [];
+            error = PackageConflict;
+            return false;
+        }
         return true;
     }
+}
+
+public sealed class DeliveryPackageInput : INotifyPropertyChanged
+{
+    private readonly IReadOnlyList<OrderDeliveryLineInput> _lines;
+    private bool _isExpanded;
+
+    public DeliveryPackageInput(OrderPackageInfo package, IReadOnlyList<OrderDeliveryLineInput> lines,
+        string unavailableReason, IEnumerable<OrderProductInfo> products)
+    {
+        _lines = lines;
+        UnavailableReason = unavailableReason;
+        var members = products.Where(product => package.ProductPositionIds.Contains(product.PositionId,
+            StringComparer.OrdinalIgnoreCase)).ToList();
+        Products = members.Select(product => $"{OrderProductInfo.NormalizeQuantity(product.Quantity)} × {product.Name}").ToList();
+        Heading = string.IsNullOrWhiteSpace(package.PackageType) ? package.Name : $"{package.PackageType}: {package.Name}";
+        Dimensions = $"{package.WidthMm} × {package.DepthMm}{(package.HeightMm > 0 ? $" × {package.HeightMm}" : "")} mm";
+        var weight = package.WeightKg ?? members.Sum(product => OrderProductFormatter.ResolveUnitWeightKg(product) *
+            OrderProductInfo.NormalizeQuantity(product.Quantity));
+        ProductSummary = $"{members.Count} Produkte · {weight:0.##} kg";
+    }
+
+    public string Heading { get; }
+    public string Dimensions { get; }
+    public string ProductSummary { get; }
+    public IReadOnlyList<string> Products { get; }
+    public bool CanSelect => UnavailableReason.Length == 0;
+    public string UnavailableReason { get; }
+    public bool IsSelected
+    {
+        get => _lines.All(line => line.IsSelected);
+        set
+        {
+            if (!CanSelect) return;
+            foreach (var line in _lines) line.IsSelected = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsSelected)));
+        }
+    }
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (_isExpanded == value) return;
+            _isExpanded = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsExpanded)));
+            PropertyChanged?.Invoke(this, new(nameof(ExpandGlyph)));
+        }
+    }
+    public string ExpandGlyph => IsExpanded ? "▾" : "▸";
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 public sealed class OrderDeliveryLineInput : INotifyPropertyChanged

@@ -44,7 +44,16 @@ public partial class LoadPlanWindow : Window
         LoadPlanSurface.LoadingAreas = loadingAreas;
         LoadPlanSurface.ViewChanged += (_, _) => ZoomLevelText.Text = $"{LoadPlanSurface.ZoomPercent:0} %";
         LoadPackages(Orders, savedPackages);
-        LoadPlanSurface.LoadPlacements(savedPlacements, AllPlacementItems());
+        var placementItems = AllPlacementItems().ToList();
+        var validPlacements = LoadPlanSurfaceControl.RevalidatePackagePlacements(savedPlacements, placementItems, loadingAreas);
+        LoadPlanSurface.LoadPlacements(validPlacements, placementItems);
+        var keptIds = validPlacements.Select(item => item.ProductId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var invalidIds = savedPlacements.Where(item => !keptIds.Contains(item.ProductId))
+            .Select(item => item.ProductId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var toPlaceAgain = placementItems.Where(item => item.PackageMembers.Count > 0 && invalidIds.Contains(item.Id))
+            .Select(item => item.Name).ToList();
+        if (toPlaceAgain.Count > 0)
+            ContentRendered += (_, _) => ShowPackagesToPlaceAgain(toPlaceAgain);
     }
 
     private void OnZoomOutClick(object sender, RoutedEventArgs e) => LoadPlanSurface.ZoomOut();
@@ -96,7 +105,7 @@ public partial class LoadPlanWindow : Window
     {
         if (LoadPlanSurface.HasPlacementConflicts)
         {
-            MessageBox.Show(this, "Im Ladeplan überlappen sich Objekte oder ragen über eine Ladefläche hinaus. Bitte verschieben oder drehen Sie die rot markierten Objekte vor dem Speichern.",
+            AppMessageBox.Show(this, "Im Ladeplan überlappen sich Objekte oder ragen über eine Ladefläche hinaus. Bitte verschieben oder drehen Sie die rot markierten Objekte vor dem Speichern.",
                 "Platzierungskonflikt im Ladeplan", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -110,6 +119,7 @@ public partial class LoadPlanWindow : Window
             WidthMm = package.PlacementItem.DimensionsMm.Width,
             DepthMm = package.PlacementItem.DimensionsMm.Depth,
             HeightMm = package.PlacementItem.DimensionsMm.Height,
+            WeightKg = package.WeightKg,
             ProductIds = package.Products.Select(product => product.Id).ToList()
         }).ToList();
         SavedAdditionalMaterials = _selectedAdditionalMaterials.Select(CloneAdditionalMaterial).ToList();
@@ -185,7 +195,7 @@ public partial class LoadPlanWindow : Window
         var products = order.Products.Where(product => product.IsSelectedForPackage && product.CanSelectForPackage).ToList();
         if (products.Count == 0)
         {
-            MessageBox.Show(this, "Bitte zuerst mindestens ein verfügbares Produkt auswählen.", "Packstück",
+            AppMessageBox.Show(this, "Bitte zuerst mindestens ein verfügbares Produkt auswählen.", "Packstück",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -193,7 +203,7 @@ public partial class LoadPlanWindow : Window
         if (dialog.ShowDialog() != true) return;
         LoadPlanSurface.ClearPlacementHistory();
         AddPackage(order, $"package:{Guid.NewGuid():N}", dialog.PackageName, dialog.PackageType,
-            dialog.WidthMm, dialog.DepthMm, dialog.HeightMm, products);
+            dialog.WidthMm, dialog.DepthMm, dialog.HeightMm, products, dialog.WeightKg);
     }
 
     private void OnEditPackageClick(object sender, RoutedEventArgs e)
@@ -203,21 +213,25 @@ public partial class LoadPlanWindow : Window
         if (package is null) return;
         var dimensions = package.PlacementItem.DimensionsMm;
         var dialog = new LoadPlanPackageDialogWindow(package.Name, package.PackageType,
-            dimensions.Width, dimensions.Depth, dimensions.Height) { Owner = this };
+            dimensions.Width, dimensions.Depth, dimensions.Height, package.WeightKg) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        var wasPlaced = package.PlacementItem.IsPlaced;
+        var previousItem = package.PlacementItem;
+        var wasPlaced = previousItem.IsPlaced;
         LoadPlanSurface.ClearPlacementHistory();
-        LoadPlanSurface.RemoveItem(package.PlacementItem);
+        package.WeightKg = dialog.WeightKg;
         package.Update(dialog.PackageName, dialog.PackageType,
             CreatePackagePlacementItem(package.Id, dialog.PackageName, dialog.WidthMm, dialog.DepthMm,
-                dialog.HeightMm, package.Products));
+                dialog.HeightMm, package.Products, package.WeightKg));
         foreach (var product in package.Products) product.SetPackage(package.Id, package.Name);
-        if (wasPlaced)
+        if (wasPlaced && !LoadPlanSurface.ReplacePackagePlacement(previousItem, package.PlacementItem))
         {
-            MessageBox.Show(this, "Die Maße wurden geändert. Bitte das Packstück erneut auf der Ladefläche platzieren.",
-                "Packstück aktualisiert", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowPackagesToPlaceAgain([package.Name]);
         }
     }
+
+    private void ShowPackagesToPlaceAgain(IEnumerable<string> names) =>
+        AppMessageBox.Show(this, "Bitte platziere diese Packstücke erneut. An der bisherigen Position passen sie nicht mehr oder die Nutzlast würde überschritten.\n\n" +
+            string.Join(Environment.NewLine, names), "Packstücke neu platzieren", MessageBoxButton.OK, MessageBoxImage.Information);
 
     private void OnDissolvePackageClick(object sender, RoutedEventArgs e)
     {
@@ -257,12 +271,12 @@ public partial class LoadPlanWindow : Window
             var products = order.Products.Where(product => productIds.Contains(product.Id) &&
                 !product.IsInPackage && !product.RequiresNoVehicleSpace).ToList();
             if (products.Count == 0 || saved.WidthMm <= 0 || saved.DepthMm <= 0 || saved.HeightMm < 0) continue;
-            AddPackage(order, saved.Id, saved.Name, saved.PackageType, saved.WidthMm, saved.DepthMm, saved.HeightMm, products);
+            AddPackage(order, saved.Id, saved.Name, saved.PackageType, saved.WidthMm, saved.DepthMm, saved.HeightMm, products, saved.WeightKg);
         }
     }
 
     private static void AddPackage(LoadPlanOrderItem order, string id, string name, string packageType,
-        int widthMm, int depthMm, int heightMm, IReadOnlyList<LoadPlanProductItem> products)
+        int widthMm, int depthMm, int heightMm, IReadOnlyList<LoadPlanProductItem> products, double? weightKg = null)
     {
         var members = new ObservableCollection<LoadPlanProductItem>(products);
         var package = new LoadPlanPackageItem
@@ -272,18 +286,19 @@ public partial class LoadPlanWindow : Window
             Name = name,
             PackageType = packageType,
             Products = members,
-            PlacementItem = CreatePackagePlacementItem(id, name, widthMm, depthMm, heightMm, members)
+            WeightKg = weightKg,
+            PlacementItem = CreatePackagePlacementItem(id, name, widthMm, depthMm, heightMm, members, weightKg)
         };
         foreach (var product in members) product.SetPackage(id, name);
         order.Packages.Add(package);
     }
 
     private static LoadPlanProductItem CreatePackagePlacementItem(string id, string name, int widthMm,
-        int depthMm, int heightMm, IReadOnlyCollection<LoadPlanProductItem> products)
+        int depthMm, int heightMm, IReadOnlyCollection<LoadPlanProductItem> products, double? weightKg = null)
     {
         var first = products.First();
         return new LoadPlanProductItem(id, name, 1, 1, new ProductDimensionsMm(widthMm, depthMm, heightMm),
-            products.Sum(product => product.WeightKg), first.StopLetter, first.MarkerShape)
+            weightKg ?? products.Sum(product => product.WeightKg), first.StopLetter, first.MarkerShape)
         {
             PackageMembers = products.ToList()
         };
@@ -332,15 +347,17 @@ public partial class LoadPlanWindow : Window
                     LoadPlanSurface.RemoveItem(matching);
                 }
             }
+            var toPlaceAgain = new List<string>();
             foreach (var package in Orders.SelectMany(order => order.Packages)
                          .Where(package => package.Products.Any(member =>
                              string.Equals(member.SourceOrderId, product.SourceOrderId, StringComparison.OrdinalIgnoreCase) &&
                              string.Equals(member.SourceProductPositionId, product.SourceProductPositionId, StringComparison.OrdinalIgnoreCase))).ToList())
             {
                 var excluded = package.Products.Where(member => member.RequiresNoVehicleSpace).ToList();
+                var previousItem = package.PlacementItem;
                 if (excluded.Count > 0)
                 {
-                    LoadPlanSurface.RemoveItem(package.PlacementItem);
+                    LoadPlanSurface.ClearPlacementHistory();
                     foreach (var member in excluded)
                     {
                         member.SetPackage(string.Empty, string.Empty);
@@ -348,20 +365,26 @@ public partial class LoadPlanWindow : Window
                     }
                     if (package.Products.Count == 0)
                     {
+                        LoadPlanSurface.RemoveItem(previousItem);
                         Orders.First(order => order.Packages.Contains(package)).Packages.Remove(package);
                         continue;
                     }
-                    var dimensions = package.PlacementItem.DimensionsMm;
-                    package.Update(package.Name, package.PackageType, CreatePackagePlacementItem(package.Id,
-                        package.Name, dimensions.Width, dimensions.Depth, dimensions.Height, package.Products));
                 }
-                package.RefreshSummary();
+                var dimensions = previousItem.DimensionsMm;
+                var updatedItem = CreatePackagePlacementItem(package.Id, package.Name, dimensions.Width,
+                    dimensions.Depth, dimensions.Height, package.Products, package.WeightKg);
+                if (excluded.Count == 0 && previousItem.WeightKg == updatedItem.WeightKg) continue;
+                LoadPlanSurface.ClearPlacementHistory();
+                if (previousItem.IsPlaced && !LoadPlanSurface.ReplacePackagePlacement(previousItem, updatedItem))
+                    toPlaceAgain.Add(package.Name);
+                package.Update(package.Name, package.PackageType, updatedItem);
             }
+            if (toPlaceAgain.Count > 0) ShowPackagesToPlaceAgain(toPlaceAgain);
             LoadPlanSurface.InvalidateVisual();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Das Produkt konnte nicht gespeichert werden: {ex.Message}", "Produkt bearbeiten",
+            AppMessageBox.Show(this, $"Das Produkt konnte nicht gespeichert werden: {ex.Message}", "Produkt bearbeiten",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -479,7 +502,8 @@ public sealed class LoadPlanPackageItem : INotifyPropertyChanged
     public required ObservableCollection<LoadPlanProductItem> Products { get; init; }
     public required LoadPlanProductItem PlacementItem { get => _placementItem; set => _placementItem = value; }
     public string Heading => string.IsNullOrWhiteSpace(PackageType) ? Name : $"{PackageType}: {Name}";
-    public string ProductSummary => $"{Products.Count} Produkte · {Products.Sum(x => x.WeightKg):0.##} kg";
+    public double? WeightKg { get; set; }
+    public string ProductSummary => $"{Products.Count} Produkte · {(WeightKg ?? Products.Sum(x => x.WeightKg)):0.##} kg";
     public string Dimensions => PlacementItem.CompactDimensions;
     public bool IsExpanded
     {
@@ -502,6 +526,7 @@ public sealed class LoadPlanPackageItem : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PlacementItem)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Heading)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Dimensions)));
+        RefreshSummary();
     }
 
     public void RefreshSummary() =>
@@ -751,6 +776,65 @@ public sealed class LoadPlanSurfaceControl : FrameworkElement
         _placedProducts.Remove(placed);
         if (ReferenceEquals(_selectedProduct, placed)) _selectedProduct = null;
         InvalidateVisual();
+    }
+
+    internal bool ReplacePackagePlacement(LoadPlanProductItem previous, LoadPlanProductItem updated)
+    {
+        var placed = _placedProducts.FirstOrDefault(item => ReferenceEquals(item.Product, previous));
+        if (placed is null) return false;
+        var replacement = new PlacedLoadPlanProduct(updated, placed.Area,
+            PackageBounds(updated, placed.AreaBounds.X, placed.AreaBounds.Y, placed.IsRotated), placed.IsRotated);
+        var keep = FitsPackagePlacement(replacement, _placedProducts.Where(item => !ReferenceEquals(item, placed)));
+        RemoveItem(previous);
+        if (!keep) return false;
+        _placedProducts.Add(replacement);
+        updated.IsPlaced = true;
+        InvalidateVisual();
+        return true;
+    }
+
+    internal static IReadOnlyList<TourLoadPlanPlacement> RevalidatePackagePlacements(
+        IEnumerable<TourLoadPlanPlacement> placements, IEnumerable<LoadPlanProductItem> products,
+        IEnumerable<LoadPlanAreaItem> areas)
+    {
+        var productsById = products.ToDictionary(product => product.Id, StringComparer.OrdinalIgnoreCase);
+        var areasById = areas.ToDictionary(area => area.Id, StringComparer.OrdinalIgnoreCase);
+        var accepted = new List<PlacedLoadPlanProduct>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<TourLoadPlanPlacement>();
+        foreach (var saved in placements.OrderBy(item => productsById.GetValueOrDefault(item.ProductId)?.PackageMembers.Count > 0))
+        {
+            if (!productsById.TryGetValue(saved.ProductId, out var product) || !product.CanBePlaced ||
+                !areasById.TryGetValue(saved.LoadingAreaId, out var area) || !area.HasDimensions ||
+                !double.IsFinite(saved.Xcm) || !double.IsFinite(saved.Ycm) || !seen.Add(saved.ProductId)) continue;
+            var candidate = new PlacedLoadPlanProduct(product, area,
+                PackageBounds(product, saved.Xcm, saved.Ycm, saved.IsRotated), saved.IsRotated);
+            if (product.PackageMembers.Count > 0 && !FitsPackagePlacement(candidate, accepted)) continue;
+            accepted.Add(candidate);
+            result.Add(saved);
+        }
+        return result;
+    }
+
+    private static Rect PackageBounds(LoadPlanProductItem product, double x, double y, bool rotated) =>
+        new(x, y, (rotated ? product.DimensionsMm.Width : product.DimensionsMm.Depth) / 10d,
+            (rotated ? product.DimensionsMm.Depth : product.DimensionsMm.Width) / 10d);
+
+    private static bool FitsPackagePlacement(PlacedLoadPlanProduct candidate, IEnumerable<PlacedLoadPlanProduct> otherPlacements)
+    {
+        const double tolerance = 1e-6;
+        var area = candidate.Area;
+        var bounds = candidate.AreaBounds;
+        if (!candidate.Product.CanBePlaced || bounds.Left < -tolerance || bounds.Top < -tolerance ||
+            bounds.Right > area.LengthCm + tolerance || bounds.Bottom > area.WidthCm + tolerance ||
+            (area.HeightCm > 0 && candidate.Product.DimensionsMm.Height / 10d > area.HeightCm + tolerance))
+            return false;
+
+        var others = otherPlacements.Where(item => ReferenceEquals(item.Area, area)).ToList();
+        return !others.Any(item =>
+                   Math.Min(bounds.Right, item.AreaBounds.Right) - Math.Max(bounds.Left, item.AreaBounds.Left) > tolerance &&
+                   Math.Min(bounds.Bottom, item.AreaBounds.Bottom) - Math.Max(bounds.Top, item.AreaBounds.Top) > tolerance) &&
+               (area.MaxPayloadKg <= 0 || candidate.Product.WeightKg + others.Sum(item => item.Product.WeightKg) <= area.MaxPayloadKg + tolerance);
     }
 
     internal void ClearPlacementHistory()

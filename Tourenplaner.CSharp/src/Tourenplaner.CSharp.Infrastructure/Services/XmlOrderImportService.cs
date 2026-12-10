@@ -440,15 +440,17 @@ public sealed class XmlOrderImportService : IXmlOrderImportService
             var text = ReadString(product, "zusatztext");
             text = Regex.Replace(text, @"<\s*(?:br\s*/?|/p|/div)\s*>", "\n", RegexOptions.IgnoreCase);
             text = WebUtility.HtmlDecode(Regex.Replace(text, "<[^>]*>", " "));
+            selected |= text.Split('\n').Any(line => string.Equals(
+                Regex.Replace(line, @"\s+", " ").Trim(), "Montagezuschlag pro Regal", StringComparison.OrdinalIgnoreCase));
             var choices = Regex.Matches(text,
-                @"(?:^|[\r\n])\s*(?<field>(?:Montage|Wandmontage|Verankerung)\b[^:\r\n]*):\s*(?<value>[^\r\n]*)",
+                @"(?:^|[\r\n])\s*(?<field>(?:Montagezuschlag\s+pro\s+Regal|Montage|Wandmontage|Verankerung)\b[^:\r\n]*):\s*(?<value>[^\r\n]*)",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             var valuesByField = new Dictionary<string, HashSet<bool>>(StringComparer.OrdinalIgnoreCase);
             foreach (Match choice in choices)
             {
                 var value = Regex.Replace(choice.Groups["value"].Value, @"\s+", " ").Trim();
-                var positive = Regex.IsMatch(value, @"^mit (?:Montage|Wandmontage|Verankerung)(?=$|\s|[+(.,;])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-                var negative = Regex.IsMatch(value, @"^ohne (?:Montage|Wandmontage|Verankerung)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                var positive = Regex.IsMatch(value, @"^(?:mit (?:Montage|Wandmontage|Verankerung)|(?:mit )?Montagezuschlag pro Regal)(?=$|\s|[+(.,;])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                var negative = Regex.IsMatch(value, @"^ohne (?:Montage|Wandmontage|Verankerung|Montagezuschlag pro Regal)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
                 if (!positive && !negative) continue;
                 var field = Regex.Replace(choice.Groups["field"].Value, @"\s+", " ").Trim();
                 if (!valuesByField.TryGetValue(field, out var values))

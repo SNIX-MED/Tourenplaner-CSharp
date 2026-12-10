@@ -1027,7 +1027,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             target.TrailerId,
             target.SecondaryVehicleId,
             target.SecondaryTrailerId,
-            target.EmployeeIds);
+            target.EmployeeIds, target.AdditionalVehicles);
         if (!string.IsNullOrWhiteSpace(availabilityError))
         {
             Tourenplaner.CSharp.App.Services.AppMessageBox.Show(availabilityError, "Ausfall prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -2145,6 +2145,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             var originalTrailerId = tour.TrailerId;
             var originalSecondaryVehicleId = tour.SecondaryVehicleId;
             var originalSecondaryTrailerId = tour.SecondaryTrailerId;
+            var originalAdditionalVehicles = tour.AdditionalVehicles;
             var originalEmployeeIds = tour.EmployeeIds.ToList();
             var originalAdditionalMaterials = CloneAdditionalMaterials(tour.AdditionalMaterials);
 
@@ -2155,6 +2156,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             tour.TrailerId = string.IsNullOrWhiteSpace(result.TrailerId) ? null : result.TrailerId.Trim();
             tour.SecondaryVehicleId = string.IsNullOrWhiteSpace(result.SecondaryVehicleId) ? null : result.SecondaryVehicleId.Trim();
             tour.SecondaryTrailerId = string.IsNullOrWhiteSpace(result.SecondaryTrailerId) ? null : result.SecondaryTrailerId.Trim();
+            tour.AdditionalVehicles = result.AdditionalVehicles.ToList();
             tour.EmployeeIds = (result.EmployeeIds ?? [])
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x.Trim())
@@ -2169,7 +2171,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
                 tour.TrailerId,
                 tour.SecondaryVehicleId,
                 tour.SecondaryTrailerId,
-                tour.EmployeeIds);
+                tour.EmployeeIds, tour.AdditionalVehicles);
             if (!string.IsNullOrWhiteSpace(availabilityError))
             {
                 Tourenplaner.CSharp.App.Services.AppMessageBox.Show(availabilityError, "Ausfall prüfen", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -2180,6 +2182,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
                 tour.TrailerId = originalTrailerId;
                 tour.SecondaryVehicleId = originalSecondaryVehicleId;
                 tour.SecondaryTrailerId = originalSecondaryTrailerId;
+                tour.AdditionalVehicles = originalAdditionalVehicles;
                 tour.EmployeeIds = originalEmployeeIds;
                 tour.AdditionalMaterials = originalAdditionalMaterials;
                 return;
@@ -2194,6 +2197,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
                 tour.TrailerId = originalTrailerId;
                 tour.SecondaryVehicleId = originalSecondaryVehicleId;
                 tour.SecondaryTrailerId = originalSecondaryTrailerId;
+                tour.AdditionalVehicles = originalAdditionalVehicles;
                 tour.EmployeeIds = originalEmployeeIds;
                 tour.AdditionalMaterials = originalAdditionalMaterials;
                 return;
@@ -2479,7 +2483,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
     private bool HasPlanningWarning(TourRecord tour)
     {
         if ((tour.EmployeeIds ?? []).Count == 0 ||
-            BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId).Count == 0)
+            BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId, tour.AdditionalVehicles).Count == 0)
         {
             return true;
         }
@@ -2635,7 +2639,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             var metrics = BuildTourOrderMetrics(tour);
             var employeeText = BuildEmployeeFirstNameText(tour.EmployeeIds ?? []);
             var totalWeight = CalculateTourWeightKg(tour);
-            var assignments = BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId);
+            var assignments = BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId, tour.AdditionalVehicles);
             var capacity = TourCapacityWarningService.EvaluateFleet(_vehicleData, assignments, totalWeight);
             var warningCount = schedule.Stops.Count(s => s.HasConflict) +
                                (conflicts.TryGetValue(tour.Id, out var resourceConflictCount) ? resourceConflictCount : 0) +
@@ -3226,7 +3230,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             tour.TrailerId,
             tour.SecondaryVehicleId,
             tour.SecondaryTrailerId,
-            useShortVehicleLabel: true);
+            useShortVehicleLabel: true, additionalVehicles: tour.AdditionalVehicles);
 
         return lines.Count == 0 ? "-" : string.Join(Environment.NewLine, lines);
     }
@@ -3237,7 +3241,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             tour.VehicleId,
             tour.TrailerId,
             tour.SecondaryVehicleId,
-            tour.SecondaryTrailerId)
+            tour.SecondaryTrailerId, tour.AdditionalVehicles)
             .Select(x => ResolveTrailerLabel(x.TrailerId))
             .Select(x => string.IsNullOrWhiteSpace(x) ? "-" : x)
             .ToList();
@@ -3250,9 +3254,9 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
         string? trailerId,
         string? secondaryVehicleId,
         string? secondaryTrailerId,
-        bool useShortVehicleLabel)
+        bool useShortVehicleLabel, IReadOnlyList<TourVehicleAssignment>? additionalVehicles = null)
     {
-        return BuildVehicleAssignments(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId)
+        return BuildVehicleAssignments(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, additionalVehicles)
             .Select(x =>
             {
                 var vehicleLabel = useShortVehicleLabel
@@ -3433,7 +3437,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             SelectedTour.Source.VehicleId,
             SelectedTour.Source.TrailerId,
             SelectedTour.Source.SecondaryVehicleId,
-            SelectedTour.Source.SecondaryTrailerId);
+            SelectedTour.Source.SecondaryTrailerId, SelectedTour.Source.AdditionalVehicles);
 
         var loadSummaryLines = new List<string>();
         for (var i = 0; i < assignments.Count; i++)
@@ -3495,7 +3499,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             warnings.Add(new TourPlanningWarningItem("Personal", "Der Tour ist kein Mitarbeiter zugewiesen.", "Mitarbeiter in «Tour bearbeiten» zuweisen."));
         }
 
-        if (BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId).Count == 0)
+        if (BuildVehicleAssignments(tour.VehicleId, tour.TrailerId, tour.SecondaryVehicleId, tour.SecondaryTrailerId, tour.AdditionalVehicles).Count == 0)
         {
             warnings.Add(new TourPlanningWarningItem("Fahrzeug", "Der Tour ist kein Fahrzeug zugewiesen.", "Fahrzeug in «Tour bearbeiten» zuweisen."));
         }
@@ -3669,6 +3673,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             TrailerId = source.TrailerId,
             SecondaryVehicleId = source.SecondaryVehicleId,
             SecondaryTrailerId = source.SecondaryTrailerId,
+            AdditionalVehicles = source.AdditionalVehicles.ToList(),
             IsArchived = source.IsArchived,
             IsFull = source.IsFull,
             IsManuallyFixed = source.IsManuallyFixed,
@@ -3691,6 +3696,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
                 WidthMm = item.WidthMm,
                 DepthMm = item.DepthMm,
                 HeightMm = item.HeightMm,
+                WeightKg = item.WeightKg,
                 ProductIds = (item.ProductIds ?? []).ToList()
             }).ToList(),
             LoadPlanSourceSignature = source.LoadPlanSourceSignature,
@@ -4027,7 +4033,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             targetTour.VehicleId,
             targetTour.TrailerId,
             targetTour.SecondaryVehicleId,
-            targetTour.SecondaryTrailerId);
+            targetTour.SecondaryTrailerId, targetTour.AdditionalVehicles);
 
         var totalWeight = CalculateTourWeightKg(targetTour);
         var capacity = TourCapacityWarningService.EvaluateFleet(_vehicleData, assignments, totalWeight);
@@ -4152,7 +4158,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
         string? vehicleId,
         string? trailerId,
         string? secondaryVehicleId,
-        string? secondaryTrailerId)
+        string? secondaryTrailerId, IReadOnlyList<TourVehicleAssignment>? additionalVehicles = null)
     {
         var items = new List<(string VehicleId, string TrailerId)>
         {
@@ -4160,7 +4166,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             ((secondaryVehicleId ?? string.Empty).Trim(), (secondaryTrailerId ?? string.Empty).Trim())
         };
 
-        return items
+        return items.Concat((additionalVehicles ?? []).Select(x => (VehicleId: x.VehicleId, TrailerId: x.TrailerId ?? string.Empty)))
             .Where(x => !string.IsNullOrWhiteSpace(x.VehicleId) || !string.IsNullOrWhiteSpace(x.TrailerId))
             .GroupBy(x => $"{x.VehicleId}|{x.TrailerId}", StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
@@ -4174,7 +4180,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
         string? trailerId,
         string? secondaryVehicleId,
         string? secondaryTrailerId,
-        IReadOnlyList<string> employeeIds)
+        IReadOnlyList<string> employeeIds, IReadOnlyList<TourVehicleAssignment>? additionalVehicles = null)
     {
         var date = ResourceAvailabilityService.ParseDate(routeDate);
         if (!date.HasValue)
@@ -4204,7 +4210,7 @@ public sealed class ToursSectionViewModel : SectionViewModelBase
             }
         }
 
-        foreach (var assignment in BuildVehicleAssignments(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId))
+        foreach (var assignment in BuildVehicleAssignments(vehicleId, trailerId, secondaryVehicleId, secondaryTrailerId, additionalVehicles))
         {
             var vehicle = vehicleData.Vehicles.FirstOrDefault(x => string.Equals(x.Id, assignment.VehicleId, StringComparison.OrdinalIgnoreCase));
             if (vehicle is not null && ResourceAvailabilityService.IsUnavailableAt(vehicle.UnavailabilityPeriods, date.Value, routeTime))

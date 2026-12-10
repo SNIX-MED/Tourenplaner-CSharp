@@ -148,7 +148,8 @@ public sealed class OrderProductDialogViewModel : ObservableObject
         {
             _widthMmText = dimensions.Width.ToString(CultureInfo.InvariantCulture);
             _depthMmText = dimensions.Depth.ToString(CultureInfo.InvariantCulture);
-            _heightMmText = dimensions.Height.ToString(CultureInfo.InvariantCulture);
+            _heightMmText = dimensions.Height > 0
+                ? dimensions.Height.ToString(CultureInfo.InvariantCulture) : string.Empty;
         }
         _effectiveUnitWeightKgText = existingProduct.EffectiveUnitWeightKg?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty;
         RequiresNoVehicleSpace = existingProduct.RequiresNoVehicleSpace;
@@ -331,7 +332,7 @@ public sealed class OrderProductDialogViewModel : ObservableObject
 
         if (!TryParseDimensions(out var dimensions))
         {
-            error = "Bitte Breite, Tiefe und Höhe als positive Ganzzahlen in Millimetern eingeben.";
+            error = "Bitte Breite und Tiefe als positive Ganzzahlen in Millimetern eingeben. Die Höhe ist optional und muss, falls angegeben, ebenfalls positiv sein.";
             return false;
         }
 
@@ -394,9 +395,11 @@ public sealed class OrderProductDialogViewModel : ObservableObject
         var depthText = (DepthMmText ?? string.Empty).Trim();
         var heightText = (HeightMmText ?? string.Empty).Trim();
         if (widthText.Length == 0 && depthText.Length == 0 && heightText.Length == 0) return true;
+        var height = 0;
         if (!int.TryParse(widthText, NumberStyles.None, CultureInfo.InvariantCulture, out var width) || width <= 0 ||
             !int.TryParse(depthText, NumberStyles.None, CultureInfo.InvariantCulture, out var depth) || depth <= 0 ||
-            !int.TryParse(heightText, NumberStyles.None, CultureInfo.InvariantCulture, out var height) || height <= 0)
+            (heightText.Length > 0 &&
+             (!int.TryParse(heightText, NumberStyles.None, CultureInfo.InvariantCulture, out height) || height <= 0)))
         {
             return false;
         }

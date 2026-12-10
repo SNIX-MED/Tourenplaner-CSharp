@@ -106,6 +106,8 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel>
                     <TextBlock FontWeight="SemiBold" Text="Fahrzeug *" />
@@ -115,31 +117,79 @@
                     <TextBlock FontWeight="SemiBold" Text="Anhänger" />
                     <ComboBox Margin="0,4,0,0" ItemsSource="{Binding TrailerOptions}" SelectedItem="{Binding SelectedTrailer}" DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
                 </StackPanel>
+                <Button Grid.Column="4" Content="+" Width="38" Height="38" VerticalAlignment="Bottom"
+                        ToolTip="Fahrzeug hinzufügen" AutomationProperties.Name="Fahrzeug hinzufügen"
+                        Style="{StaticResource SecondaryButtonStyle}" Click="OnAddVehicleClicked" />
             </Grid>
 
-            <StackPanel Grid.Row="4" Margin="0,10,0,0">
-                <CheckBox Content="Mehrere Fahrzeuge verwenden"
-                          IsChecked="{Binding UseSecondaryVehicle, Mode=TwoWay}" />
-            </StackPanel>
-
-            <Border Grid.Row="5"
+            <StackPanel Grid.Row="5">
+            <Border
                     Margin="0,8,0,0"
                     Style="{StaticResource SoftCardStyle}"
                     Padding="10"
                     Visibility="{Binding UseSecondaryVehicle, Converter={StaticResource BoolToVisibilityConverter}}">
                 <StackPanel>
-                    <TextBlock FontWeight="SemiBold" Text="Zusätzliches Fahrzeug" />
-                    <ComboBox Margin="0,4,0,0"
-                              ItemsSource="{Binding VehicleOptions}"
-                              SelectedItem="{Binding SelectedSecondaryVehicle}"
-                              DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
-                    <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" Text="Zusätzlicher Anhänger" />
-                    <ComboBox Margin="0,4,0,0"
-                              ItemsSource="{Binding TrailerOptions}"
-                              SelectedItem="{Binding SelectedSecondaryTrailer}"
-                              DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Text="Zusätzliches Fahrzeug" />
+                            <ComboBox Margin="0,4,0,0"
+                                      ItemsSource="{Binding VehicleOptions}"
+                                      SelectedItem="{Binding SelectedSecondaryVehicle}"
+                                      DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock FontWeight="SemiBold" Text="Zusätzlicher Anhänger" />
+                            <ComboBox Margin="0,4,0,0"
+                                      ItemsSource="{Binding TrailerOptions}"
+                                      SelectedItem="{Binding SelectedSecondaryTrailer}"
+                                      DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
+                        </StackPanel>
+                        <Button Grid.Column="4" Content="−" Width="38" Height="38" VerticalAlignment="Bottom"
+                                ToolTip="Fahrzeug entfernen" AutomationProperties.Name="Fahrzeug entfernen"
+                                Style="{StaticResource SecondaryButtonStyle}" Click="OnRemoveVehicleClicked" />
+                    </Grid>
                 </StackPanel>
             </Border>
+            <ItemsControl ItemsSource="{Binding AdditionalVehicleRows}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Margin="0,8,0,0" Padding="10" Style="{StaticResource SoftCardStyle}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" Text="Zusätzliches Fahrzeug" />
+                                        <ComboBox Margin="0,4,0,0" ItemsSource="{Binding DataContext.VehicleOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  SelectedItem="{Binding Vehicle}" DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock FontWeight="SemiBold" Text="Zusätzlicher Anhänger" />
+                                        <ComboBox Margin="0,4,0,0" ItemsSource="{Binding DataContext.TrailerOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  SelectedItem="{Binding Trailer}" DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ResourceOptionStyle}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="4" Content="−" Width="38" Height="38" VerticalAlignment="Bottom"
+                                            ToolTip="Fahrzeug entfernen" AutomationProperties.Name="Fahrzeug entfernen"
+                                            Style="{StaticResource SecondaryButtonStyle}" Click="OnRemoveVehicleClicked" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            </StackPanel>
 
             <Grid Grid.Row="6" Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
@@ -174,7 +224,7 @@
                         <ItemsControl ItemsSource="{Binding Employees}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <UniformGrid Columns="3" />
+                                    <UniformGrid Columns="4" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
