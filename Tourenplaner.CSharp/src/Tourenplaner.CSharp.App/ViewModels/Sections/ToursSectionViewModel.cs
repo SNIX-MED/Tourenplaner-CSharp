@@ -4533,6 +4533,9 @@ public sealed class TourStopOverviewItem
     public bool HasConflict { get; set; }
     public string ServiceTimeText { get; set; } = string.Empty;
     public string DeliveryType { get; set; } = string.Empty;
+    public string DeliveryMarkerShape => DeliveryType.Contains("Montage", StringComparison.OrdinalIgnoreCase)
+        ? "triangle"
+        : DeliveryType.Contains("Verteilung", StringComparison.OrdinalIgnoreCase) ? "square" : "circle";
     public string OrderStatus { get; set; } = string.Empty;
     public bool HasNotes { get; set; }
     public string NotesPreview { get; set; } = string.Empty;

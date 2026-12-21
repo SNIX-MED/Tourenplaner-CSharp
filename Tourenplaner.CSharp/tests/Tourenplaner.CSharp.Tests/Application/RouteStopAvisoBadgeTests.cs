@@ -34,6 +34,34 @@ public sealed class RouteStopAvisoBadgeTests
     }
 
     [Theory]
+    [InlineData("Frei Bordsteinkante", "circle")]
+    [InlineData("Mit Verteilung", "square")]
+    [InlineData("Mit Verteilung & Montage", "triangle")]
+    [InlineData("mit verteilung & montage", "triangle")]
+    [InlineData("", "circle")]
+    public void TourOverviewMarkerShapeMatchesDeliveryType(string deliveryType, string expected)
+    {
+        var stop = new TourStopOverviewItem { DeliveryType = deliveryType };
+
+        Assert.Equal(expected, stop.DeliveryMarkerShape);
+    }
+
+    [Fact]
+    public void TourOverviewUsesShapeAwareStopMarker()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "src"))) root = root.Parent;
+        Assert.NotNull(root);
+        var document = XDocument.Load(Path.Combine(root!.FullName, "src", "Tourenplaner.CSharp.App", "Views", "Sections", "ToursSectionView.xaml"));
+        XNamespace dialogs = "clr-namespace:Tourenplaner.CSharp.App.Views.Dialogs";
+        var marker = document.Descendants(dialogs + "LoadPlanStopMarkerControl").Single(control =>
+            (string?)control.Attribute("Letter") == "{Binding Order}");
+
+        Assert.Equal("{Binding AvisoBadgeColor}", (string?)marker.Attribute("Fill"));
+        Assert.Equal("{Binding DeliveryMarkerShape}", (string?)marker.Attribute("Shape"));
+    }
+
+    [Theory]
     [InlineData("nicht avisiert", "#64748B")]
     [InlineData("informiert", "#F59E0B")]
     [InlineData("bestätigt", "#16A34A")]

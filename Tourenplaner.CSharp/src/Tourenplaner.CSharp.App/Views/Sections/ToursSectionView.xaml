@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:controls="clr-namespace:Tourenplaner.CSharp.App.Views.Controls"
+             xmlns:dialogs="clr-namespace:Tourenplaner.CSharp.App.Views.Dialogs"
              mc:Ignorable="d"
              d:DesignHeight="900"
              d:DesignWidth="1450">
@@ -750,14 +751,15 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
 
-                                                <Border Width="38"
-                                                        Height="38"
-                                                        CornerRadius="19"
-                                                        VerticalAlignment="Top"
-                                                        HorizontalAlignment="Center"
-                                                        Background="{Binding AvisoBadgeColor}">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
+                                                <dialogs:LoadPlanStopMarkerControl Width="38"
+                                                                                   Height="38"
+                                                                                   VerticalAlignment="Top"
+                                                                                   HorizontalAlignment="Center"
+                                                                                   Letter="{Binding Order}"
+                                                                                   Shape="{Binding DeliveryMarkerShape}"
+                                                                                   Fill="{Binding AvisoBadgeColor}">
+                                                    <dialogs:LoadPlanStopMarkerControl.Style>
+                                                        <Style TargetType="dialogs:LoadPlanStopMarkerControl">
                                                             <Setter Property="Visibility" Value="Visible" />
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsCompanyStop}" Value="True">
@@ -765,14 +767,8 @@
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
-                                                    </Border.Style>
-                                                    <TextBlock Text="{Binding Order}"
-                                                               Foreground="White"
-                                                               FontWeight="SemiBold"
-                                                               FontSize="16"
-                                                               HorizontalAlignment="Center"
-                                                               VerticalAlignment="Center" />
-                                                </Border>
+                                                    </dialogs:LoadPlanStopMarkerControl.Style>
+                                                </dialogs:LoadPlanStopMarkerControl>
 
                                                 <TextBlock Text="{Binding Order}"
                                                            VerticalAlignment="Center"
