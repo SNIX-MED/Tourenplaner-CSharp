@@ -30,7 +30,6 @@ dotnet run --project src/Tourenplaner.CSharp.App/Tourenplaner.CSharp.App.csproj
 
 - `Start-Vorschau.bat` startet immer die lokale Entwicklungs-/Vorschauversion.
 - `Start-Releaseversion.bat` startet bevorzugt den zuletzt erzeugten Publish-Build.
-- `Tourenplaner.CSharp\README.md` enthaelt die ausfuehrliche Projekt-, Installer- und Release-Dokumentation.
 
 ## Installer und Updates
 
@@ -55,4 +54,7 @@ Der Installer:
 
 ## Weitere Details
 
-Die vollstaendige technische Dokumentation befindet sich in [Tourenplaner.CSharp/README.md](C:/Users/Verkauf_OG/Desktop/Tourenplaner-CSharp/Tourenplaner.CSharp/README.md).
+- [Entwicklung, Installer und Releases](Tourenplaner.CSharp/README.md)
+- [PostgreSQL auf Windows Server einrichten](docs/POSTGRESQL_WINDOWS_SERVER_SETUP.md)
+- [PostgreSQL im Mehrbenutzerbetrieb](docs/POSTGRESQL_MULTIUSER_MIGRATION.md)
+- [Kartentest](docs/MAP_SMOKE_TEST_PLAN.md) und [Benutzertest für Teillieferungen](docs/TEILLIEFERUNGEN_BENUTZERTEST.md)
